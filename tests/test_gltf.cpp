@@ -9,7 +9,9 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <filesystem>
+#include <string_view>
 #include <vector>
 
 namespace anim = bytee::anim;
@@ -133,4 +135,30 @@ TEST_CASE("Missing files are an i/o error") {
     REQUIRE_FALSE(asset.has_value());
     CHECK(asset.error().code == anim::ErrorCode::Io);
     CHECK(asset.error().message == "cannot load 'does/not/exist.glb': file not found");
+}
+
+TEST_CASE("The importer finds feet and annotates contacts and sync markers") {
+    const anim::GltfAsset fox = load("Fox");
+    const anim::Clip& walk = fox.clips[1];
+    std::vector<std::string_view> feet;
+    for (const anim::Contact& contact : walk.contacts()) {
+        if (std::ranges::find(feet, fox.skeleton.name(contact.joint)) == feet.end()) {
+            feet.push_back(fox.skeleton.name(contact.joint));
+        }
+    }
+    // All four legs: the front legs end at the wrist ("hand"), the back legs at the foot.
+    CHECK(feet.size() == 4);
+    CHECK(std::ranges::find(feet, "b_LeftHand_011") != feet.end());
+    CHECK(std::ranges::find(feet, "b_RightFoot02_022") != feet.end());
+    CHECK(walk.sync_markers().size() == 1);
+    CHECK(fox.clips[2].sync_markers().size() == 1); // Run: the same foot lands once per cycle
+
+    const anim::GltfAsset cesium = load("CesiumMan");
+    CHECK(cesium.clips[0].contacts().size() >= 2);
+    CHECK_FALSE(cesium.clips[0].sync_markers().empty());
+
+    const anim::Result<anim::GltfAsset> plain =
+        anim::import_gltf(std::filesystem::path{BYTEE_ANIM_TEST_ASSETS} / "Fox.glb", {.detect_contacts = false});
+    REQUIRE(plain.has_value());
+    CHECK(plain->clips[1].contacts().empty());
 }

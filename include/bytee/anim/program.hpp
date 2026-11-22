@@ -51,6 +51,7 @@ struct Instruction {
 struct ClipSlot {
     const Clip* clip = nullptr;
     ClipOptions options;
+    bool synced = false; // its time follows a synced blend space
 };
 
 } // namespace detail
@@ -102,7 +103,8 @@ private:
     std::vector<float> clip_times_;
     std::vector<float> params_;
     std::vector<Pose> stack_;
-    std::vector<float> weights_; // blend space weights, computed by BlendSpaceBegin
+    std::vector<float> weights_;     // blend space weights, computed by BlendSpaceBegin
+    std::vector<float> sync_phases_; // per blend space: position in the cycle, [0, 1) (synced spaces)
 
 public:
     // Clip times at their start, parameters at their initial values. Allocates the pose stack once.
@@ -119,8 +121,13 @@ public:
     [[nodiscard]] float clip_time(std::size_t slot) const noexcept;
     void set_clip_time(std::size_t slot, float seconds) noexcept;
 
-    // Advances every clip by `seconds` times its speed, wrapped by its clip options.
+    // Advances every clip by `seconds` times its speed, wrapped by its clip options. Clips of synced blend spaces
+    // follow their space's cycle position, which advances at the weight-blended rate of its clips.
     void update(float seconds) noexcept;
+
+    // A synced blend space's position in its cycle, [0, 1). Setting it moves its clips there at once.
+    [[nodiscard]] float sync_phase(std::size_t space) const noexcept;
+    void set_sync_phase(std::size_t space, float cycle) noexcept;
     // Runs the program into `pose` (the program's skeleton joint count; asserted). No allocation.
     void evaluate(Pose& pose) noexcept;
     // Clip times back to their start, parameters to their initial values.
@@ -129,6 +136,10 @@ public:
     // The weights blend space `index` gives its samples for the current parameter values (sum 1), into `weights`
     // (at least as many entries as samples; asserted). For tools and tests.
     void blend_space_weights(std::size_t index, std::span<float> weights) const noexcept;
+
+private:
+    // Places the clips of synced blend space `space` at its cycle position.
+    void apply_sync(std::size_t space) noexcept;
 };
 
 } // namespace bytee::anim

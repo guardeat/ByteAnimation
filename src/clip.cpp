@@ -98,6 +98,112 @@ void Clip::sample(float time, Pose& pose, Wrap wrap) const noexcept {
     }
 }
 
+bool Clip::in_contact(JointIndex joint, float time) const noexcept {
+    const float t = wrap_time(time, Wrap::Loop);
+    for (const Contact& contact : contacts_) {
+        if (contact.joint != joint) {
+            continue;
+        }
+        const bool inside = contact.start <= contact.end ? (t >= contact.start && t <= contact.end)
+                                                         : (t >= contact.start || t <= contact.end);
+        if (inside) {
+            return true;
+        }
+    }
+    return false;
+}
+
+Result<Clip> Clip::with_contacts(std::vector<Contact> contacts, std::vector<float> sync_markers) const {
+    for (const Contact& contact : contacts) {
+        if (contact.joint >= joint_count()) {
+            return make_error(ErrorCode::InvalidData, "contact for joint {} of a {}-joint clip", contact.joint,
+                              joint_count());
+        }
+        for (const float time : {contact.start, contact.end}) {
+            if (!std::isfinite(time) || time < 0.0f || time > duration_) {
+                return make_error(ErrorCode::InvalidData, "contact time {} outside [0, {}]", time, duration_);
+            }
+        }
+    }
+    for (std::size_t i = 0; i < sync_markers.size(); ++i) {
+        const float marker = sync_markers[i];
+        if (!std::isfinite(marker) || marker < 0.0f || marker >= duration_ ||
+            (i > 0 && marker <= sync_markers[i - 1])) {
+            return make_error(ErrorCode::InvalidData,
+                              "sync markers must be distinct, sorted and in [0, {}) (marker {} is {})", duration_, i,
+                              marker);
+        }
+    }
+    std::ranges::sort(contacts, [](const Contact& a, const Contact& b) {
+        return a.joint != b.joint ? a.joint < b.joint : a.start < b.start;
+    });
+    Clip clip = *this;
+    clip.contacts_ = std::move(contacts);
+    clip.sync_markers_ = std::move(sync_markers);
+    return clip;
+}
+
+float Clip::phase_at(float time) const noexcept {
+    if (duration_ <= 0.0f) {
+        return 0.0f;
+    }
+    const float t = wrap_time(time, Wrap::Loop);
+    if (sync_markers_.empty()) {
+        return t / duration_;
+    }
+    // The last marker at or before t (before the first marker: the last one, a loop earlier).
+    const auto next = std::upper_bound(sync_markers_.begin(), sync_markers_.end(), t);
+    const std::size_t count = sync_markers_.size();
+    const std::size_t segment =
+        next == sync_markers_.begin() ? count - 1 : static_cast<std::size_t>(next - sync_markers_.begin()) - 1;
+    float start = sync_markers_[segment];
+    float end = segment + 1 < count ? sync_markers_[segment + 1] : sync_markers_[0] + duration_;
+    float position = t;
+    if (position < start) { // before the first marker: inside the wrapped last segment
+        start -= duration_;
+        end -= duration_;
+    }
+    if (position > end) {
+        position = end;
+    }
+    const float phase = static_cast<float>(segment) + (position - start) / (end - start);
+    return phase < static_cast<float>(count) ? phase : 0.0f;
+}
+
+float Clip::time_at_phase(float phase) const noexcept {
+    if (duration_ <= 0.0f) {
+        return 0.0f;
+    }
+    const auto segments = static_cast<float>(phase_segments());
+    float wrapped = std::fmod(phase, segments);
+    if (wrapped < 0.0f) {
+        wrapped += segments;
+    }
+    if (sync_markers_.empty()) {
+        return wrap_time(wrapped * duration_, Wrap::Loop);
+    }
+    const std::size_t count = sync_markers_.size();
+    const auto segment = std::min(static_cast<std::size_t>(wrapped), count - 1);
+    const float start = sync_markers_[segment];
+    const float end = segment + 1 < count ? sync_markers_[segment + 1] : sync_markers_[0] + duration_;
+    return wrap_time(start + (wrapped - static_cast<float>(segment)) * (end - start), Wrap::Loop);
+}
+
+float Clip::segment_duration(float phase) const noexcept {
+    if (sync_markers_.size() < 2) {
+        return duration_; // one segment: the whole loop
+    }
+    const auto segments = static_cast<float>(sync_markers_.size());
+    float wrapped = std::fmod(phase, segments);
+    if (wrapped < 0.0f) {
+        wrapped += segments;
+    }
+    const std::size_t count = sync_markers_.size();
+    const auto segment = std::min(static_cast<std::size_t>(wrapped), count - 1);
+    const float end = segment + 1 < count ? sync_markers_[segment + 1] : sync_markers_[0] + duration_;
+    return end - sync_markers_[segment];
+}
+
 ClipBuilder::ClipBuilder(const Skeleton& skeleton, std::string name)
     : skeleton_(&skeleton)
     , name_(std::move(name)) {}

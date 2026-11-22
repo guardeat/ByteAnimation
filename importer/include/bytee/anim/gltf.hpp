@@ -29,6 +29,11 @@ struct GltfSkin {
     std::vector<math::Mat4> inverse_bind_matrices;
 };
 
+struct GltfImportOptions {
+    // Find feet and annotate every clip with contacts and sync markers (annotate_contacts, contacts.hpp).
+    bool detect_contacts = true;
+};
+
 struct GltfAsset {
     Skeleton skeleton;
     std::vector<GltfSkin> skins;
@@ -38,6 +43,6 @@ struct GltfAsset {
 // Node names become joint names; empty names become "node_<index>", duplicates get "_<index>" appended. Unnamed
 // animations become "animation_<index>". ErrorCode::Io when the file or its buffers cannot be read,
 // ErrorCode::InvalidData for invalid glTF.
-[[nodiscard]] Result<GltfAsset> import_gltf(const std::filesystem::path& path);
+[[nodiscard]] Result<GltfAsset> import_gltf(const std::filesystem::path& path, const GltfImportOptions& options = {});
 
 } // namespace bytee::anim

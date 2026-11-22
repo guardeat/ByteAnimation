@@ -29,7 +29,9 @@ samples run (zero noise) → one commit.
   zero weight are skipped.
 - [x] **Step 8 — Inertialization.** `Inertializer`: instant switches, decaying per-joint offsets (critically damped,
   frame-rate independent), stiffness included. Sample: smooth clip / blend switches.
-- [ ] **Step 9 — Contacts & phase sync.** Foot contact detection in the importer, gait phase, synced blending.
+- [x] **Step 9 — Contacts & phase sync.** Clip contacts and sync markers (archive v2), `find_feet` /
+  `detect_contacts` / `annotate_contacts` (run by the importer), clip phase, synced blend spaces. Sample: synced
+  blending, planted feet in green.
 
 ## Phase 3 — Control
 - [ ] **Step 10 — Character.** Parameters, `play`, layers, events, root motion, optional state rules.

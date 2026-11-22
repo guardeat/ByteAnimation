@@ -1,6 +1,7 @@
 #include <bytee/anim/program.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 namespace bytee::anim {
 
@@ -16,7 +17,8 @@ ProgramState::ProgramState(const Program& program)
     : program_(&program)
     , clip_times_(program.clip_slots_.size())
     , params_(program.param_defaults_)
-    , weights_(program.blend_space_weight_count_) {
+    , weights_(program.blend_space_weight_count_)
+    , sync_phases_(program.blend_spaces_.size()) {
     stack_.reserve(program.stack_depth_);
     for (std::size_t i = 0; i < program.stack_depth_; ++i) {
         stack_.emplace_back(*program.skeleton_);
@@ -55,9 +57,72 @@ void ProgramState::set_clip_time(std::size_t slot, float seconds) noexcept {
 }
 
 void ProgramState::update(float seconds) noexcept {
+    const Program& program = *program_;
     for (std::size_t slot = 0; slot < clip_times_.size(); ++slot) {
-        const detail::ClipSlot& clip = program_->clip_slots_[slot];
-        clip_times_[slot] = clip.clip->wrap_time(clip_times_[slot] + seconds * clip.options.speed, clip.options.wrap);
+        const detail::ClipSlot& clip = program.clip_slots_[slot];
+        if (!clip.synced) {
+            clip_times_[slot] =
+                clip.clip->wrap_time(clip_times_[slot] + seconds * clip.options.speed, clip.options.wrap);
+        }
+    }
+    // Synced spaces: the cycle advances at the blend of the clips' rates (cycles per second). Clip i runs through its
+    // k_i segments per cycle; at its current phase, one segment takes segment_duration seconds.
+    for (std::size_t space = 0; space < program.blend_spaces_.size(); ++space) {
+        const detail::BlendSpaceDesc& desc = program.blend_spaces_[space];
+        if (!desc.sync) {
+            continue;
+        }
+        const std::span<float> weights =
+            std::span{weights_}.subspan(program.blend_space_offsets_[space], desc.positions.size());
+        blend_space_weights(space, weights);
+        float rate = 0.0f;
+        for (std::size_t i = 0; i < desc.positions.size(); ++i) {
+            const std::uint32_t slot = desc.sample_clip_slots[i];
+            if (slot == 0xFFFFFFFFu || weights[i] <= 0.0f) {
+                continue;
+            }
+            const detail::ClipSlot& clip = program.clip_slots_[slot];
+            const auto segments = static_cast<float>(clip.clip->phase_segments());
+            const float segment = clip.clip->segment_duration(sync_phases_[space] * segments);
+            if (segment > 0.0f) {
+                rate += weights[i] * clip.options.speed / (segment * segments);
+            }
+        }
+        float cycle = std::fmod(sync_phases_[space] + rate * seconds, 1.0f);
+        if (cycle < 0.0f) {
+            cycle += 1.0f;
+        }
+        sync_phases_[space] = cycle < 1.0f ? cycle : 0.0f;
+        apply_sync(space);
+    }
+}
+
+float ProgramState::sync_phase(std::size_t space) const noexcept {
+    BYTEE_ANIM_ASSERT(space < sync_phases_.size(), "blend space {} out of range [0, {})", space, sync_phases_.size());
+    return sync_phases_[space];
+}
+
+void ProgramState::set_sync_phase(std::size_t space, float cycle) noexcept {
+    BYTEE_ANIM_ASSERT(space < sync_phases_.size(), "blend space {} out of range [0, {})", space, sync_phases_.size());
+    float wrapped = std::fmod(cycle, 1.0f);
+    if (wrapped < 0.0f) {
+        wrapped += 1.0f;
+    }
+    sync_phases_[space] = wrapped < 1.0f ? wrapped : 0.0f;
+    apply_sync(space);
+}
+
+void ProgramState::apply_sync(std::size_t space) noexcept {
+    const Program& program = *program_;
+    const detail::BlendSpaceDesc& desc = program.blend_spaces_[space];
+    if (!desc.sync) {
+        return;
+    }
+    for (const std::uint32_t slot : desc.sample_clip_slots) {
+        if (slot != 0xFFFFFFFFu) {
+            const Clip& clip = *program.clip_slots_[slot].clip;
+            clip_times_[slot] = clip.time_at_phase(sync_phases_[space] * static_cast<float>(clip.phase_segments()));
+        }
     }
 }
 
@@ -66,6 +131,10 @@ void ProgramState::reset() noexcept {
         set_clip_time(slot, program_->clip_slots_[slot].options.start_time);
     }
     std::ranges::copy(program_->param_defaults_, params_.begin());
+    std::ranges::fill(sync_phases_, 0.0f);
+    for (std::size_t space = 0; space < sync_phases_.size(); ++space) {
+        apply_sync(space);
+    }
 }
 
 namespace {

@@ -59,6 +59,13 @@ struct Weight {
         : param(parameter) {}
 };
 
+struct BlendSpaceOptions {
+    // Keep the clips playing directly as samples in step: they share one cycle position that advances at the
+    // weight-blended rate of the clips, and each clip plays at the time of that position (phase from its sync
+    // markers, see Clip::phase_at). Synced clips loop; their own start time and wrap options are ignored.
+    bool sync = false;
+};
+
 struct ClipOptions {
     float speed = 1.0f; // playback rate; negative plays backwards
     Wrap wrap = Wrap::Loop;
@@ -106,6 +113,9 @@ struct BlendSpaceDesc {
     std::uint16_t param_x = 0;
     std::uint16_t param_y = 0xFFFF; // 0xFFFF: 1D
     std::vector<math::Vec2> positions;
+    bool sync = false;
+    std::vector<std::uint32_t> sample_clip_slots; // compiled programs, synced spaces: the clip slot of each sample
+                                                  // that is a clip node (0xFFFFFFFF: not a clip)
 };
 
 struct MotionNode {
@@ -164,16 +174,19 @@ public:
 
     // Blends the samples by the parameter's value (any range, e.g. m/s): linear between neighboring positions,
     // the nearest end outside them. Positions are distinct and finite; at most k_max_blend_samples samples.
-    [[nodiscard]] Motion blend_space(Param param, std::span<const BlendSample> samples);
-    [[nodiscard]] Motion blend_space(Param param, std::initializer_list<BlendSample> samples) {
-        return blend_space(param, std::span{samples.begin(), samples.size()});
+    [[nodiscard]] Motion blend_space(Param param, std::span<const BlendSample> samples, BlendSpaceOptions options = {});
+    [[nodiscard]] Motion blend_space(Param param, std::initializer_list<BlendSample> samples,
+                                     BlendSpaceOptions options = {}) {
+        return blend_space(param, std::span{samples.begin(), samples.size()}, options);
     }
     // Blends the samples by the point (x, y) with gradient band interpolation (freeform, no triangulation): any
     // layout works, the weights are smooth, a sample's motion plays alone at its position, and points outside the
     // samples blend the nearest ones.
-    [[nodiscard]] Motion blend_space(Param x, Param y, std::span<const BlendSample2D> samples);
-    [[nodiscard]] Motion blend_space(Param x, Param y, std::initializer_list<BlendSample2D> samples) {
-        return blend_space(x, y, std::span{samples.begin(), samples.size()});
+    [[nodiscard]] Motion blend_space(Param x, Param y, std::span<const BlendSample2D> samples,
+                                     BlendSpaceOptions options = {});
+    [[nodiscard]] Motion blend_space(Param x, Param y, std::initializer_list<BlendSample2D> samples,
+                                     BlendSpaceOptions options = {}) {
+        return blend_space(x, y, std::span{samples.begin(), samples.size()}, options);
     }
 
     // Compiles the motion into a program for this builder's skeleton. Reports the first recorded mistake as an
@@ -188,7 +201,7 @@ private:
     [[nodiscard]] bool check_weight(const Weight& weight, std::string_view where);
     [[nodiscard]] bool check_mask(std::optional<Mask> mask, std::string_view where);
     [[nodiscard]] Motion add_blend_space(Param x, std::optional<Param> y, std::span<const math::Vec2> positions,
-                                         std::span<const Motion> motions);
+                                         std::span<const Motion> motions, BlendSpaceOptions options);
 };
 
 // Free-function forms: `blend(walk, run, speed)` reads like the math it describes.

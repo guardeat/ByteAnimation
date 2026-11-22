@@ -21,7 +21,8 @@
 
 namespace bytee::anim {
 
-inline constexpr std::uint32_t k_archive_version = 1;
+// Version 2 adds clip contacts and sync markers; version 1 clips still load (without them).
+inline constexpr std::uint32_t k_archive_version = 2;
 
 [[nodiscard]] std::vector<std::byte> save(const Skeleton& skeleton);
 [[nodiscard]] std::vector<std::byte> save(const Clip& clip);

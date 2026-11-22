@@ -24,7 +24,9 @@ namespace {
 //             rotation (4 f32), scale (3 f32)
 //   clip:     name, duration (f32), skeleton fingerprint (u64), joint count (u32), then the four channels
 //             (translation, rotation, scale, stiffness), each: key count (u32), offsets ((joints + 1) u32),
-//             interpolation (joints u8), times (keys f32), values (keys x components f32)
+//             interpolation (joints u8), times (keys f32), values (keys x components f32);
+//             version 2: contact count (u32), contacts (joint u16, start f32, end f32), marker count (u32), markers
+//             (f32)
 constexpr std::uint32_t k_skeleton_magic = 0x4B535942; // "BYSK"
 constexpr std::uint32_t k_clip_magic = 0x4C435942;     // "BYCL"
 
@@ -131,17 +133,18 @@ private:
     return make_error(ErrorCode::InvalidData, "corrupt {} data: {}", what, detail);
 }
 
-[[nodiscard]] Result<void> read_header(Reader& reader, std::uint32_t magic, std::string_view what) {
+// The version, if the magic matches and the version is supported (1 .. k_archive_version).
+[[nodiscard]] Result<std::uint32_t> read_header(Reader& reader, std::uint32_t magic, std::string_view what) {
     const auto found_magic = reader.get<std::uint32_t>();
     const auto version = reader.get<std::uint32_t>();
     if (reader.failed() || found_magic != magic) {
         return make_error(ErrorCode::InvalidData, "not {} data", what);
     }
-    if (version != k_archive_version) {
-        return make_error(ErrorCode::InvalidData, "{} data has version {}, expected {}", what, version,
+    if (version == 0 || version > k_archive_version) {
+        return make_error(ErrorCode::InvalidData, "{} data has version {}, expected 1 to {}", what, version,
                           k_archive_version);
     }
-    return {};
+    return version;
 }
 
 } // namespace
@@ -221,13 +224,22 @@ struct ClipAccess {
         write_channel(writer, clip.rotations_);
         write_channel(writer, clip.scales_);
         write_channel(writer, clip.stiffness_);
+        writer.put(static_cast<std::uint32_t>(clip.contacts_.size()));
+        for (const Contact& contact : clip.contacts_) {
+            writer.put(contact.joint);
+            writer.put(contact.start);
+            writer.put(contact.end);
+        }
+        writer.put(static_cast<std::uint32_t>(clip.sync_markers_.size()));
+        writer.put_array(std::span<const float>{clip.sync_markers_});
         return std::move(writer).finish();
     }
 
     static Result<Clip> load(std::span<const std::byte> bytes, const Skeleton& skeleton) {
         Reader reader{bytes};
-        if (Result<void> header = read_header(reader, k_clip_magic, "clip"); !header) {
-            return std::unexpected{std::move(header.error())};
+        const Result<std::uint32_t> version = read_header(reader, k_clip_magic, "clip");
+        if (!version) {
+            return std::unexpected{version.error()};
         }
         Clip clip;
         clip.name_ = reader.get_string();
@@ -259,6 +271,26 @@ struct ClipAccess {
         if (!stiffness) {
             return std::unexpected{std::move(stiffness.error())};
         }
+        std::vector<Contact> contacts;
+        std::vector<float> markers;
+        if (*version >= 2) {
+            const auto contact_count = reader.get<std::uint32_t>();
+            // Each contact is 10 bytes: refuse counts the remaining bytes cannot hold before allocating.
+            if (reader.failed() || contact_count > bytes.size() / 10) {
+                return corrupt("clip", "truncated");
+            }
+            contacts.resize(contact_count);
+            for (Contact& contact : contacts) {
+                contact.joint = reader.get<JointIndex>();
+                contact.start = reader.get<float>();
+                contact.end = reader.get<float>();
+            }
+            const auto marker_count = reader.get<std::uint32_t>();
+            markers = reader.get_array<float>(marker_count);
+            if (reader.failed()) {
+                return corrupt("clip", "truncated");
+            }
+        }
         if (!reader.at_end()) {
             return corrupt("clip", "trailing bytes");
         }
@@ -266,7 +298,12 @@ struct ClipAccess {
         clip.rotations_ = *std::move(rotations);
         clip.scales_ = *std::move(scales);
         clip.stiffness_ = *std::move(stiffness);
-        return clip;
+        // with_contacts validates them (joints, times, marker order) like any other source.
+        Result<Clip> annotated = clip.with_contacts(std::move(contacts), std::move(markers));
+        if (!annotated) {
+            return corrupt("clip", annotated.error().message);
+        }
+        return annotated;
     }
 };
 
@@ -290,8 +327,8 @@ std::vector<std::byte> save(const Skeleton& skeleton) {
 
 Result<Skeleton> load_skeleton(std::span<const std::byte> bytes) {
     Reader reader{bytes};
-    if (Result<void> header = read_header(reader, k_skeleton_magic, "skeleton"); !header) {
-        return std::unexpected{std::move(header.error())};
+    if (const Result<std::uint32_t> version = read_header(reader, k_skeleton_magic, "skeleton"); !version) {
+        return std::unexpected{version.error()};
     }
     const auto joint_count = reader.get<std::uint32_t>();
     if (reader.failed() || joint_count > k_max_joints) {

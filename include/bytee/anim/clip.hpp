@@ -17,6 +17,7 @@
 #include <bytee/math/quat.hpp>
 #include <bytee/math/vec.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -49,6 +50,16 @@ enum class Wrap : std::uint8_t {
     Clamp, // time clamps to [0, duration]
 };
 
+// A joint touching the ground (or anything solid) from `start` to `end` seconds. In looping clips a contact may wrap
+// around the end: `start > end` means [start, duration) and [0, end].
+struct Contact {
+    JointIndex joint = 0;
+    float start = 0.0f;
+    float end = 0.0f;
+
+    friend bool operator==(const Contact&, const Contact&) = default;
+};
+
 namespace detail {
 
 struct ClipAccess; // archive.cpp: reads and writes a clip's channels
@@ -73,6 +84,8 @@ private:
     detail::Channel<math::Quat> rotations_;
     detail::Channel<math::Vec3> scales_;
     detail::Channel<float> stiffness_;
+    std::vector<Contact> contacts_;   // sorted by joint, then start
+    std::vector<float> sync_markers_; // sorted, distinct, in [0, duration)
 
 public:
     // An empty clip (no joints); real ones come from ClipBuilder::build().
@@ -95,6 +108,27 @@ public:
     // Writes the clip's pose at `time` into every joint of `pose` (same joint count; asserted). Between the last key
     // and the duration a channel holds its last value. No allocation.
     void sample(float time, Pose& pose, Wrap wrap = Wrap::Loop) const noexcept;
+
+    // Contacts (sorted by joint, then start) and sync markers: the times where a cycle segment begins, e.g. each
+    // time the leading foot lands. See detect_contacts / annotate_contacts (contacts.hpp).
+    [[nodiscard]] std::span<const Contact> contacts() const noexcept { return contacts_; }
+    [[nodiscard]] std::span<const float> sync_markers() const noexcept { return sync_markers_; }
+    // True when `joint` is in contact at `time` (wrapped into the clip by looping).
+    [[nodiscard]] bool in_contact(JointIndex joint, float time) const noexcept;
+
+    // A copy with these contacts and sync markers (replacing any). ErrorCode::InvalidData for joints outside the clip,
+    // times outside [0, duration], non-finite times, or markers that are not distinct, sorted and in [0, duration).
+    [[nodiscard]] Result<Clip> with_contacts(std::vector<Contact> contacts, std::vector<float> sync_markers) const;
+
+    // Phase: which cycle segment and how far into it. With k sync markers the phase is in [0, k): segment i runs from
+    // marker i to marker i + 1 (the last one wraps to the first marker of the next loop). Without markers the phase is
+    // the normalized time in [0, 1). Looping is assumed.
+    [[nodiscard]] std::size_t phase_segments() const noexcept { return std::max<std::size_t>(sync_markers_.size(), 1); }
+    [[nodiscard]] float phase_at(float time) const noexcept;
+    // The time in [0, duration) of `phase` (any value; wrapped into [0, phase_segments())).
+    [[nodiscard]] float time_at_phase(float phase) const noexcept;
+    // Seconds the segment containing `phase` lasts (the duration without markers).
+    [[nodiscard]] float segment_duration(float phase) const noexcept;
 
 private:
     friend class ClipBuilder;

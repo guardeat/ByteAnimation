@@ -1,3 +1,4 @@
+#include <bytee/anim/contacts.hpp>
 #include <bytee/anim/gltf.hpp>
 
 #include <algorithm>
@@ -286,7 +287,7 @@ private:
 
 } // namespace
 
-Result<GltfAsset> import_gltf(const std::filesystem::path& path) {
+Result<GltfAsset> import_gltf(const std::filesystem::path& path, const GltfImportOptions& import_options) {
     const std::string file = path.string();
     const cgltf_options options{};
     cgltf_data* raw = nullptr;
@@ -306,6 +307,15 @@ Result<GltfAsset> import_gltf(const std::filesystem::path& path) {
     Result<GltfAsset> asset = Importer{*data}.run();
     if (!asset) {
         return make_error(asset.error().code, "'{}': {}", file, asset.error().message);
+    }
+    if (import_options.detect_contacts) {
+        for (Clip& clip : asset->clips) {
+            Result<Clip> annotated = annotate_contacts(asset->skeleton, clip);
+            if (!annotated) {
+                return make_error(annotated.error().code, "'{}': {}", file, annotated.error().message);
+            }
+            clip = *std::move(annotated);
+        }
     }
     return asset;
 }

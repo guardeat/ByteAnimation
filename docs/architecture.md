@@ -34,7 +34,8 @@ include/bytee/anim/
   motion.hpp         MotionBuilder, Motion, Param, Mask, Weight, blend / additive
   program.hpp        Program (compiled motion), ProgramState (per character)
   inertializer.hpp   Inertializer: instant switches with decaying offsets
-  clip.hpp           Clip (keyframe channels), ClipBuilder, sampling, Wrap, Interpolation
+  clip.hpp           Clip (keyframe channels, contacts, sync markers, phase), ClipBuilder, sampling
+  contacts.hpp       find_feet, detect_contacts, annotate_contacts
   archive.hpp        runtime file format: save / load skeletons and clips, file helpers
 importer/
   include/bytee/anim/gltf.hpp   import_gltf → GltfAsset { skeleton, skins, clips }
@@ -101,12 +102,14 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   Before the first key a channel holds the first value, after the last key the last value (also when looping —
   looping clips repeat their first key at the end, as glTF exports do). Keys are found by binary search; no
   allocation.
+- Contacts and sync markers: see §8.
 - Later: cubic-spline keys (glTF `CUBICSPLINE`), compression (quantized rotations, shared constant channels),
-  sampling cursors for sequential playback, contact / event / root-motion tracks.
+  sampling cursors for sequential playback, event / root-motion tracks.
 
 ## 6b. Runtime format and import
 - **Runtime format** (core, `archive.hpp`): `save(skeleton)` / `save(clip)` → bytes; `load_skeleton(bytes)`,
-  `load_clip(bytes, skeleton)`; `read_file` / `write_file`. Little-endian, magic + version (`k_archive_version`).
+  `load_clip(bytes, skeleton)`; `read_file` / `write_file`. Little-endian, magic + version (`k_archive_version` = 2:
+  clip contacts and sync markers; version 1 clips still load, without them).
   Loading treats the bytes as untrusted: sizes are checked before allocating, every invariant `sample()` relies on is
   validated (offsets, key order, finite values, ranges), skeletons are rebuilt through `SkeletonBuilder`, and the
   skeleton fingerprint must match. Corrupt data is `InvalidData`, never undefined behavior.
@@ -116,7 +119,8 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
     glTF's local-transform meaning exactly; without skins, every node. Matrix nodes are decomposed.
   - Names: node names; empty → `node_<i>`, duplicates → `<name>_<i>`. Unnamed animations → `animation_<i>`.
   - Skins: skin joint → skeleton joint mapping (the order mesh `JOINTS_0` indexes) and inverse bind matrices.
-  - Clips: one per animation. Weights (morph) channels and channels on nodes outside the skeleton are ignored;
+  - Clips: one per animation, annotated with contacts and sync markers (`annotate_contacts`) unless
+    `GltfImportOptions::detect_contacts` is off. Weights (morph) channels and channels on nodes outside the skeleton are ignored;
     `CUBICSPLINE` keeps the values and drops the tangents (linear); keys repeating the previous time replace it.
   - FBX (e.g. Mixamo) is not supported; convert to glTF.
 
@@ -184,8 +188,27 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   actual output, so it is seamless. `reset()` after teleports; `is_active()`.
 - The Character API (step 10) uses it for `play()`.
 
-### Phase sync (step 9)
-Planned: foot contacts per clip define sync markers; synced blend spaces advance a shared phase.
+### Contacts and phase sync (step 9)
+- **Contacts** (`Contact { joint, start, end }`, wrapping when `start > end`) and **sync markers** (sorted times in
+  [0, duration), e.g. each time the leading foot lands) are part of a clip: `contacts()`, `sync_markers()`,
+  `in_contact(joint, time)`, and `with_contacts(contacts, markers)` (a validated copy).
+- **Detection** (`contacts.hpp`), from the clip's own motion in model space, relative to each joint's motion and the
+  character's size (a fox in centimeters, a human in meters, no tuning):
+  - `find_feet`: non-root joints carrying at most a tenth of the skeleton whose lowest point is within 15% of the
+    character's height of the lowest such joint (a fox's front legs end at the wrist); of a grounded chain the joint
+    highest up is kept.
+  - `detect_contacts`: in contact below `min + 0.25 × (vertical range)` of the joint over the clip, debounced.
+    Height only: most game clips are animated in place, where a planted foot slides backwards at walking speed.
+    Runs over the loop seam merge into one wrapping contact.
+  - `annotate_contacts`: feet + contacts + sync markers from the first foot that lands. The importer runs it on every
+    clip (`GltfImportOptions::detect_contacts`, default on).
+- **Phase**: with k markers, `phase_at(time)` ∈ [0, k): segment i runs from marker i to marker i + 1 (the last wraps
+  to the first of the next loop); without markers it is the normalized time. `time_at_phase`, `segment_duration`.
+- **Synced blend spaces** (`blend_space(..., {.sync = true})`): the clips that are direct samples share one cycle
+  position u ∈ [0, 1). `update` advances it at the weight-blended rate `Σ wᵢ · speedᵢ / (segment durationᵢ · kᵢ)`
+  (cycles per second; a walk/run blend gets a cycle length in between) and places every clip at
+  `time_at_phase(u · kᵢ)`, so feet land together. Synced clips loop; their start time and wrap are ignored.
+  `sync_phase` / `set_sync_phase` for tools. Every use of a blend space gets its own entry (weights, sync state).
 
 ## 9. Goals (planned)
 Declarative constraints solved after the program: `feet_on(ground)`, `look_at(target)`, `hand_on(handle)`, each
@@ -231,8 +254,9 @@ with a weight. The solver (two-bone, FABRIK / CCD, later whole-body) is chosen p
 - `01_clip_player [model.glb] [--frames N]`: plays the clips of a skinned glTF character (default: the Khronos
   models). GPU linear blend skinning (vertices pulled by device address, joint matrices `model[joint] *
   inverse_bind[joint]` in a per-frame buffer), the skeleton drawn on top colored by stiffness, an ImGui panel with
-  model / clip selection, a second clip blended on top (a 1D blend space in a `MotionBuilder` program; it follows at the
-  same normalized time until phase sync exists), smooth (inertialized) switches with an adjustable half-life,
+  model / clip selection, a second clip blended on top (a synced 1D blend space in a `MotionBuilder` program, with a
+  sync toggle to compare; the timeline scrubs the shared cycle), feet drawn green while in contact, smooth
+  (inertialized) switches with an adjustable half-life,
   play / pause / loop / speed, a timeline to scrub, and a stiffness
   preview. Orbit camera.
   `--frames N` exits after N frames and also switches model and clip on the way (automated runs).

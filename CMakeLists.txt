@@ -38,6 +38,7 @@ bytee_anim_add_bytemath()
 add_library(bytee_anim STATIC
     src/archive.cpp
     src/clip.cpp
+    src/contacts.cpp
     src/error.cpp
     src/inertializer.cpp
     src/motion.cpp

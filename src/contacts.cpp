@@ -1,0 +1,188 @@
+#include <bytee/anim/contacts.hpp>
+#include <bytee/anim/pose.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace bytee::anim {
+
+namespace {
+
+// Model-space joint positions at `samples` evenly spaced times over the clip (both ends included), row-major:
+// positions[sample * joint_count + joint].
+struct Trajectories {
+    std::size_t samples = 0;
+    float step = 0.0f; // seconds between samples
+    std::vector<math::Vec3> positions;
+};
+
+Trajectories trajectories(const Skeleton& skeleton, const Clip& clip, float sample_rate) {
+    Trajectories result;
+    const std::size_t count = skeleton.joint_count();
+    const float duration = clip.duration();
+    result.samples =
+        duration > 0.0f ? std::max<std::size_t>(static_cast<std::size_t>(std::ceil(duration * sample_rate)) + 1, 3) : 1;
+    result.step = result.samples > 1 ? duration / static_cast<float>(result.samples - 1) : 0.0f;
+    result.positions.resize(result.samples * count);
+    Pose pose{skeleton};
+    std::vector<math::Transform> model(count);
+    for (std::size_t s = 0; s < result.samples; ++s) {
+        clip.sample(static_cast<float>(s) * result.step, pose, Wrap::Clamp);
+        to_model(skeleton, pose, model);
+        for (std::size_t j = 0; j < count; ++j) {
+            result.positions[s * count + j] = model[j].translation;
+        }
+    }
+    return result;
+}
+
+} // namespace
+
+std::vector<JointIndex> find_feet(const Skeleton& skeleton, const Clip& clip) {
+    const std::size_t count = skeleton.joint_count();
+    if (count == 0) {
+        return {};
+    }
+    const Trajectories paths = trajectories(skeleton, clip, 30.0f);
+
+    std::vector<float> lowest(count, std::numeric_limits<float>::max());
+    float top = std::numeric_limits<float>::lowest();
+    for (std::size_t s = 0; s < paths.samples; ++s) {
+        for (std::size_t j = 0; j < count; ++j) {
+            const float height = paths.positions[s * count + j].y;
+            lowest[j] = std::min(lowest[j], height);
+            top = std::max(top, height);
+        }
+    }
+    // Subtree sizes (children come after parents: accumulate backwards).
+    std::vector<std::size_t> subtree(count, 1);
+    for (std::size_t j = count; j-- > 1;) {
+        const JointIndex parent = skeleton.parent(static_cast<JointIndex>(j));
+        if (parent != k_no_parent) {
+            subtree[parent] += subtree[j];
+        }
+    }
+    const std::size_t largest_foot = std::max<std::size_t>(3, count / 10);
+    std::vector<bool> candidate(count, false);
+    float ground = std::numeric_limits<float>::max();
+    for (std::size_t j = 0; j < count; ++j) {
+        if (skeleton.parent(static_cast<JointIndex>(j)) != k_no_parent && subtree[j] <= largest_foot) {
+            ground = std::min(ground, lowest[j]);
+        }
+    }
+    const float height = std::max(top - ground, 1e-6f);
+    std::vector<JointIndex> feet;
+    for (std::size_t j = 0; j < count; ++j) {
+        const auto joint = static_cast<JointIndex>(j);
+        const JointIndex parent = skeleton.parent(joint);
+        if (parent == k_no_parent || subtree[j] > largest_foot || lowest[j] - ground > 0.15f * height) {
+            continue;
+        }
+        candidate[j] = true;
+        // Keep the joint highest up the chain: skip it when an ancestor is already a foot.
+        bool ancestor_is_foot = false;
+        for (JointIndex up = parent; up != k_no_parent; up = skeleton.parent(up)) {
+            if (candidate[up]) {
+                ancestor_is_foot = true;
+                break;
+            }
+        }
+        if (!ancestor_is_foot) {
+            feet.push_back(joint);
+        }
+    }
+    return feet;
+}
+
+std::vector<Contact> detect_contacts(const Skeleton& skeleton, const Clip& clip, std::span<const JointIndex> joints,
+                                     const ContactOptions& options) {
+    std::vector<Contact> contacts;
+    if (clip.duration() <= 0.0f || joints.empty()) {
+        return contacts;
+    }
+    const std::size_t count = skeleton.joint_count();
+    const Trajectories paths = trajectories(skeleton, clip, std::max(options.sample_rate, 1.0f));
+    const std::size_t samples = paths.samples;
+    std::vector<bool> touching(samples);
+
+    for (const JointIndex joint : joints) {
+        BYTEE_ANIM_ASSERT(joint < count, "joint {} out of range [0, {})", joint, count);
+        float low = std::numeric_limits<float>::max();
+        float high = std::numeric_limits<float>::lowest();
+        for (std::size_t s = 0; s < samples; ++s) {
+            low = std::min(low, paths.positions[s * count + joint].y);
+            high = std::max(high, paths.positions[s * count + joint].y);
+        }
+        const float height_limit = low + options.height_tolerance * (high - low);
+        for (std::size_t s = 0; s < samples; ++s) {
+            touching[s] = paths.positions[s * count + joint].y <= height_limit;
+        }
+        // Debounce: close single-sample gaps, then drop single-sample contacts.
+        for (std::size_t s = 1; s + 1 < samples; ++s) {
+            if (!touching[s] && touching[s - 1] && touching[s + 1]) {
+                touching[s] = true;
+            }
+        }
+        for (std::size_t s = 0; s < samples; ++s) {
+            const bool before = s > 0 && touching[s - 1];
+            const bool after = s + 1 < samples && touching[s + 1];
+            if (touching[s] && !before && !after) {
+                touching[s] = false;
+            }
+        }
+        // Runs -> intervals.
+        std::vector<Contact> runs;
+        for (std::size_t s = 0; s < samples;) {
+            if (!touching[s]) {
+                ++s;
+                continue;
+            }
+            const std::size_t first = s;
+            while (s < samples && touching[s]) {
+                ++s;
+            }
+            runs.push_back({joint, static_cast<float>(first) * paths.step,
+                            std::min(static_cast<float>(s - 1) * paths.step, clip.duration())});
+        }
+        // A contact over the loop seam: merge the last run (ending at the end) with the first (starting at 0).
+        if (runs.size() >= 2 && runs.front().start == 0.0f && touching[samples - 1]) {
+            runs.front().start = runs.back().start;
+            runs.pop_back();
+        }
+        contacts.insert(contacts.end(), runs.begin(), runs.end());
+    }
+    return contacts;
+}
+
+std::vector<float> sync_markers_from(std::span<const Contact> contacts, JointIndex joint) {
+    std::vector<float> markers;
+    for (const Contact& contact : contacts) {
+        if (contact.joint == joint) {
+            markers.push_back(contact.start);
+        }
+    }
+    std::ranges::sort(markers);
+    markers.erase(std::unique(markers.begin(), markers.end()), markers.end());
+    return markers;
+}
+
+Result<Clip> annotate_contacts(const Skeleton& skeleton, const Clip& clip, const ContactOptions& options) {
+    if (clip.skeleton_fingerprint() != skeleton.fingerprint()) {
+        return make_error(ErrorCode::InvalidArgument, "clip '{}' was built for another skeleton", clip.name());
+    }
+    const std::vector<JointIndex> feet = find_feet(skeleton, clip);
+    std::vector<Contact> contacts = detect_contacts(skeleton, clip, feet, options);
+    std::vector<float> markers;
+    for (const JointIndex foot : feet) {
+        markers = sync_markers_from(contacts, foot);
+        if (!markers.empty()) {
+            break;
+        }
+    }
+    // Markers must lie in [0, duration): a contact starting exactly at the end is the next loop's start.
+    std::erase_if(markers, [&](float marker) { return marker >= clip.duration(); });
+    return clip.with_contacts(std::move(contacts), std::move(markers));
+}
+
+} // namespace bytee::anim

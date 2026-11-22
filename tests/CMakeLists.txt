@@ -4,6 +4,7 @@ add_executable(bytee_anim_tests
     main.cpp
     test_archive.cpp
     test_clip.cpp
+    test_contacts.cpp
     test_config.cpp
     test_config_disabled.cpp
     test_error.cpp
