@@ -1,0 +1,49 @@
+# ByteAnimation — Roadmap
+
+One step per prompt. Each step: plan → implement → from-scratch build of every preset, tests, benchmarks build,
+samples run (zero noise) → one commit.
+
+## Phase 0 — Foundation
+- [x] **Step 0 — Rules & design.** `CLAUDE.md`, `docs/architecture.md`, `docs/roadmap.md`. Decisions: compiled
+  C++23 library `bytee::anim`; core depends only on ByteMath; pose = transform + stiffness; code-first pose algebra
+  compiled to shared programs; inertialization by default; Jolt in a separate physics module; ByteRender only in
+  samples.
+- [ ] **Step 1 — Build system.** CMake (static `bytee::anim`, ByteMath from the sibling directory), presets
+  (debug / release / asan / tsan), warnings as errors, LTO, sanitizers, `format` / `format_check`, doctest and
+  death-test harness, `config.hpp` (`BYTEE_ANIM_ASSERT`), `error.hpp` (`Result<T>`).
+- [ ] **Step 2 — Skeleton & pose.** `SkeletonBuilder` → `Skeleton` (validation, parents-first sort, name lookup),
+  `Pose` (SoA + stiffness), local → model. Tests, benchmark of local → model.
+
+## Phase 1 — See something move
+- [ ] **Step 3 — Clips.** Keyframe tracks (translation / rotation / scale / stiffness), sampling into a pose, loop /
+  clamp. Tests.
+- [ ] **Step 4 — Importer.** glTF (cgltf) → skeleton + clips; runtime file format. Tests with Khronos sample models.
+- [ ] **Step 5 — First sample.** ByteRender sample: a skinned character (CesiumMan) playing a clip, debug skeleton
+  overlay, ImGui timeline.
+
+## Phase 2 — Pose algebra
+- [ ] **Step 6 — Descriptions & programs.** Clip, blend, additive, mask nodes; `compile` → `Program`; instances.
+- [ ] **Step 7 — Blend spaces.** 1D / 2D blend spaces with parameters.
+- [ ] **Step 8 — Inertialization.** `play()` without transition setup.
+- [ ] **Step 9 — Contacts & phase sync.** Foot contact detection in the importer, gait phase, synced blending.
+
+## Phase 3 — Control
+- [ ] **Step 10 — Character.** Parameters, `play`, layers, events, root motion, optional state rules.
+
+## Phase 4 — Goals
+- [ ] **Step 11 — Goals.** Two-bone IK, look-at, foot placement on ground queries.
+
+## Phase 5 — Physics
+- [ ] **Step 12 — Ragdoll.** `bytee::anim_physics` with Jolt: ragdoll generated from the skeleton.
+- [ ] **Step 13 — Stiffness motors.** Animated pose → motor targets, stiffness → strength, per-joint blend back.
+- [ ] **Step 14 — Reactions.** Hit impulses, falling, getting up.
+
+## Later
+- Secondary motion (springs), retargeting (humanoid profile), LOD, recording / replay, motion matching
+- Clip compression, SIMD pose blending
+- Data-driven descriptions (files), editor tooling
+- Shared-library builds, packaging (`install()` + `find_package(ByteAnimation)`)
+- ByteMath via FetchContent (pinned) once it is published
+
+## Open decisions
+- (none)

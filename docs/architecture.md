@@ -1,0 +1,132 @@
+# ByteAnimation — Architecture
+
+## 1. Goals
+- **One language for animation and physics.** A pose is not only where each joint should be, but also **how hard it
+  holds that position** (stiffness). Clips author it, blends combine it, and the physics layer reads it as motor
+  strength. Switching between "animated" and "ragdoll" is turning stiffness up or down, not swapping systems.
+- **Easy to use.** Poses compose like math (`blend(idle, walk, run).by(speed)`, `base + aim.masked(upper_body)`);
+  `play(clip)` needs no transition setup; IK is a goal (`feet_on(ground)`), not a node graph.
+- **Professional.** Compressed clips, blend spaces, additive layers, masks, inertialization, automatic phase sync,
+  root motion, events, retargeting, goals, powered ragdoll, hit reactions, getting up; later motion matching.
+- **Fast and scalable.** Shared immutable data, small per-character state, structure-of-arrays poses, no allocation
+  while evaluating, characters independent of each other (parallel by construction).
+- **Standalone core.** Only ByteMath and the standard library; physics (Jolt), importing (cgltf) and rendering
+  (ByteRender) live in separate modules.
+
+## 2. Modules and layout
+```
+bytee::math (ByteMath, sibling directory)
+   ↑
+bytee::anim            core: skeleton, pose, clips, pose algebra, character, goals       (step 1+)
+   ↑
+bytee::anim_physics    Jolt ragdoll, stiffness → motors, contacts                         (later)
+   ↑
+tools/importer         glTF → runtime data (cgltf)                                        (later)
+samples/               ByteRender samples and visual tests                                (later)
+```
+```
+include/bytee/anim/
+  anim.hpp           umbrella header
+  config.hpp         BYTEE_ANIM_ASSERT and build switches
+  error.hpp          ErrorCode, Error, Result<T>, make_error
+  skeleton.hpp       Skeleton (immutable joint hierarchy), SkeletonBuilder, JointIndex
+  pose.hpp           Pose (local transforms + stiffness, SoA), local → model
+src/                 implementations
+tests/               doctest unit tests and death tests
+benchmarks/          micro-benchmarks
+```
+
+## 3. Core concepts
+| Concept | What | Shared or per character |
+|---|---|---|
+| `Skeleton` | Joint names, parents (parents first), rest pose | shared, immutable |
+| `Pose` | Local transform + stiffness per joint (SoA) | per character, reused buffer |
+| `Clip` | Compressed keyframes per joint, stiffness curves, contacts, events, root motion | shared, immutable |
+| Motion (pose expression) | Description of how poses combine: clips, blends, layers, masks | built by user code |
+| `Program` | A motion compiled into flat instructions | shared, immutable |
+| `Character` | Program instance state (times, weights, inertialization), poses, goals | per character |
+
+Flow of a frame: **program → local pose → goals → physics → model pose → skinning matrices**.
+
+## 4. Skeleton
+- Built with a `SkeletonBuilder` from joint descriptions (`{name, parent name, rest transform}`) in any order;
+  `build()` validates and returns `Result<Skeleton>`.
+  - Errors (`ErrorCode::InvalidData`): empty or duplicate names, unknown parent, cycles, more than `k_max_joints`.
+  - Joints are sorted **parents first** (depth-first, siblings in insertion order). `parent(i) < i` for every
+    non-root joint, so local → model is one forward pass.
+  - Several roots are allowed (props, IK targets that live outside the main hierarchy).
+- `JointIndex` is `std::uint16_t`; `k_no_parent` (0xFFFF) marks roots; `k_max_joints` = 65535.
+- Storage (SoA): parents, names, rest pose (local transforms), plus a name index sorted by name for
+  allocation-free `find_joint(std::string_view)`.
+- Queries: `joint_count()`, `parent(i)`, `name(i)`, `find_joint(name)` → `std::optional<JointIndex>`, `rest_pose()`,
+  `parents()`, `is_ancestor(ancestor, joint)`.
+- Immutable and movable; copyable (explicit sharing by reference is the norm, copies are allowed for tools).
+
+## 5. Pose
+- `Pose(skeleton)` allocates one entry per joint and starts at the rest pose with stiffness 1. After that it never
+  allocates.
+- Four arrays: `translations()`, `rotations()`, `scales()`, `stiffness()` (spans, mutable and const), plus
+  `local(i)` / `set_local(i, transform)` for convenience.
+- **Stiffness** ∈ [0, 1] per joint:
+  - 1 — the joint holds the animated pose fully (default; without physics, stiffness has no visible effect).
+  - 0 — limp: physics alone decides (ragdoll).
+  - In between — a spring toward the animated pose; the physics module maps it to motor strength.
+- Local → model: `to_model(skeleton, pose, std::span<math::Transform> model)` and
+  `to_model_matrices(skeleton, pose, std::span<math::Mat4> model)` (the latter for skinning), one forward pass
+  thanks to the parents-first order. Output spans are caller-owned (no allocation).
+- `reset_to_rest(skeleton)` restores the rest pose and stiffness 1.
+
+## 6. Clips (planned, step 3)
+Keyframes per joint and channel (translation / rotation / scale / stiffness), sampled at any time with looping or
+clamping. Compression (quantized rotations, removed constant channels) after correctness. Contacts (feet), events
+and root motion are extra tracks on the clip.
+
+## 7. Pose algebra (planned)
+- Code-first expressions build an immutable description:
+  ```cpp
+  auto move = blend(idle, walk, run).by(speed);         // a 1D blend space, phase-synced
+  auto body = move + additive(aim_grid).by(yaw, pitch).masked(upper_body);
+  ```
+- `compile(description, skeleton)` → `Program`: flat instructions over a small pose stack. A thousand characters
+  share one program; each keeps an instance (clip times, weights, inertialization state).
+- Stiffness rules: blends interpolate stiffness like any channel; additive layers add their stiffness delta and
+  clamp; masks select per joint; an explicit `stiffness(...)` node overrides.
+- The same description will be loadable from data later (editor optional, never required).
+
+## 8. Transitions and synchronization (planned)
+- **Inertialization** by default: `play(x)` switches at once; the difference between the old and new pose decays
+  over a short time (per-joint offsets with velocities, using ByteMath rotation vectors).
+- **Phase sync from contacts**: the importer detects foot contacts per clip; they define a gait phase, so
+  locomotion clips blend in step without hand-placed markers. Contacts also feed foot goals and physics support.
+
+## 9. Goals (planned)
+Declarative constraints solved after the program: `feet_on(ground)`, `look_at(target)`, `hand_on(handle)`, each
+with a weight. The solver (two-bone, FABRIK / CCD, later whole-body) is chosen per goal.
+
+## 10. Physics (planned, `bytee::anim_physics`)
+- A ragdoll (bodies and constraints) generated from the skeleton, adjustable per joint.
+- Each frame: the animated pose becomes motor targets; **stiffness sets motor strength**; Jolt steps; the simulated
+  pose is read back and blended per joint by stiffness.
+- Hit reactions are impulses: relaxed joints react more, stiff ones resist. Stiffness 0 everywhere is a full
+  ragdoll; raising it with a get-up clip recovers.
+
+## 11. Threading
+- Shared data (`Skeleton`, clips, programs) is immutable: safe to read from any thread.
+- A character is used by one thread at a time; characters never touch each other, so evaluating them in parallel
+  needs no locks. The library has no global state and no internal threads; scheduling is the user's (a job system
+  helper may come later).
+
+## 12. Errors
+- `Result<T>` = `std::expected<T, Error>`; `Error { ErrorCode code; std::string message; }`; `make_error(code,
+  "format {}", args...)`. Codes: `InvalidArgument`, `InvalidData`.
+- `BYTEE_ANIM_ASSERT(condition, "format {}", args...)` for programmer errors (index out of range, mismatched pose and
+  skeleton sizes); on unless `NDEBUG`, or forced with `BYTEE_ANIM_ASSERTS` = `ON` / `OFF`.
+
+## 13. Build and testing
+- CMake static library `bytee::anim` (C++23), linking `bytee::math` publicly. ByteMath comes from
+  `BYTEE_ANIM_BYTEMATH_DIR` (default: the sibling `../ByteMath`) unless a `bytee::math` target already exists.
+- Presets `debug`, `release` (LTO), `asan` (ASan + UBSan), `tsan`.
+- Options: `BYTEE_ANIM_ASSERTS`, `BYTEE_ANIM_WARNINGS_AS_ERRORS`, `BYTEE_ANIM_LTO`, `BYTEE_ANIM_BUILD_TESTS`,
+  `BYTEE_ANIM_BUILD_BENCHMARKS`, `BYTEE_ANIM_SANITIZE`, `BYTEE_ANIM_BYTEMATH_DIR`.
+- doctest unit tests; death tests for asserts (registered only when the library is built with asserts on).
+- Visual tests and samples with ByteRender come with the importer (roadmap step 5).
