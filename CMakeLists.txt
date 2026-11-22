@@ -31,6 +31,7 @@ bytee_anim_add_bytemath()
 
 # bytee::anim — the core library.
 add_library(bytee_anim STATIC
+    src/archive.cpp
     src/clip.cpp
     src/error.cpp
     src/pose.cpp
@@ -45,6 +46,10 @@ if(BYTEE_ANIM_ASSERTS STREQUAL "ON")
     target_compile_definitions(bytee_anim PUBLIC BYTEE_ANIM_ENABLE_ASSERTS)
 elseif(BYTEE_ANIM_ASSERTS STREQUAL "OFF")
     target_compile_definitions(bytee_anim PUBLIC BYTEE_ANIM_DISABLE_ASSERTS)
+endif()
+
+if(BYTEE_ANIM_BUILD_IMPORTER)
+    add_subdirectory(importer)
 endif()
 
 if(BYTEE_ANIM_BUILD_BENCHMARKS)

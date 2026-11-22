@@ -18,6 +18,7 @@ namespace bytee::anim {
 enum class ErrorCode {
     InvalidArgument, // a parameter outside its documented range
     InvalidData,     // input data (descriptions, files) is inconsistent
+    Io,              // a file could not be read or written
 };
 
 [[nodiscard]] std::string_view to_string(ErrorCode code) noexcept;

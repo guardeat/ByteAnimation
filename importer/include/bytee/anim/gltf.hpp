@@ -1,0 +1,43 @@
+#pragma once
+
+// glTF 2.0 import (.gltf with external or embedded buffers, .glb): skeleton, skins and animation clips.
+//
+//   anim::Result<anim::GltfAsset> asset = anim::import_gltf("CesiumMan.glb");
+//   asset->clips[0].sample(time, pose);
+//
+// The skeleton holds every skin joint plus all of their ancestor nodes (e.g. an "Armature" node above the root
+// joint), in glTF's own local-transform terms, so clips apply exactly as authored. Without skins, every node is a
+// joint. Morph-target (weights) channels and channels on nodes outside the skeleton are ignored; cubic-spline keys
+// keep their values and drop the tangents (sampled linearly).
+
+#include <bytee/anim/clip.hpp>
+#include <bytee/anim/error.hpp>
+#include <bytee/anim/skeleton.hpp>
+#include <bytee/math/mat.hpp>
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace bytee::anim {
+
+struct GltfSkin {
+    std::string name;
+    // Skeleton joint of each skin joint, in the skin's order (the order mesh JOINTS_0 attributes index).
+    std::vector<JointIndex> joints;
+    // One per skin joint (identity when the file has none).
+    std::vector<math::Mat4> inverse_bind_matrices;
+};
+
+struct GltfAsset {
+    Skeleton skeleton;
+    std::vector<GltfSkin> skins;
+    std::vector<Clip> clips; // one per glTF animation, in file order
+};
+
+// Node names become joint names; empty names become "node_<index>", duplicates get "_<index>" appended. Unnamed
+// animations become "animation_<index>". ErrorCode::Io when the file or its buffers cannot be read,
+// ErrorCode::InvalidData for invalid glTF.
+[[nodiscard]] Result<GltfAsset> import_gltf(const std::filesystem::path& path);
+
+} // namespace bytee::anim

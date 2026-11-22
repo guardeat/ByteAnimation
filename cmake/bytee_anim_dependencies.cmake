@@ -28,3 +28,21 @@ function(bytee_anim_add_bytemath)
     endif()
     add_subdirectory("${BYTEE_ANIM_BYTEMATH_DIR}" "${PROJECT_BINARY_DIR}/_deps/bytemath" EXCLUDE_FROM_ALL)
 endfunction()
+
+# cgltf: single-header glTF 2.0 loader for the importer. Its implementation is a separate target built without
+# ByteAnimation's warning flags (third-party code), included as a system header.
+function(bytee_anim_fetch_cgltf)
+    if(TARGET bytee_anim_cgltf)
+        return()
+    endif()
+    FetchContent_Declare(cgltf
+        URL https://github.com/jkuhlmann/cgltf/archive/refs/tags/v1.15.tar.gz
+        URL_HASH SHA256=84e352092e5cd6aab7f66de62ddb66beb5e6f18d412ca9d12950d7a55bfef25a
+        SOURCE_SUBDIR do-not-build
+    )
+    FetchContent_MakeAvailable(cgltf)
+    add_library(bytee_anim_cgltf STATIC "${PROJECT_SOURCE_DIR}/importer/src/cgltf_implementation.cpp")
+    target_include_directories(bytee_anim_cgltf SYSTEM PUBLIC "${cgltf_SOURCE_DIR}")
+    set_target_properties(bytee_anim_cgltf PROPERTIES CXX_EXTENSIONS OFF)
+    target_compile_features(bytee_anim_cgltf PRIVATE cxx_std_23)
+endfunction()

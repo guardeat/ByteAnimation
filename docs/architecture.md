@@ -21,7 +21,7 @@ bytee::anim            core: skeleton, pose, clips, pose algebra, character, goa
    ↑
 bytee::anim_physics    Jolt ragdoll, stiffness → motors, contacts                         (later)
    ↑
-tools/importer         glTF → runtime data (cgltf)                                        (later)
+bytee::anim_importer   glTF → skeleton, skins, clips (cgltf, private)                     (step 4)
 samples/               ByteRender samples and visual tests                                (later)
 ```
 ```
@@ -32,6 +32,9 @@ include/bytee/anim/
   skeleton.hpp       Skeleton (immutable joint hierarchy), SkeletonBuilder, JointIndex
   pose.hpp           Pose (local transforms + stiffness, SoA), local → model
   clip.hpp           Clip (keyframe channels), ClipBuilder, sampling, Wrap, Interpolation
+  archive.hpp        runtime file format: save / load skeletons and clips, file helpers
+importer/
+  include/bytee/anim/gltf.hpp   import_gltf → GltfAsset { skeleton, skins, clips }
 src/                 implementations
 tests/               doctest unit tests and death tests
 benchmarks/          micro-benchmarks
@@ -62,6 +65,8 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
 - Queries: `joint_count()`, `parent(i)`, `name(i)`, `find_joint(name)` → `std::optional<JointIndex>`, `rest_pose()`,
   `parents()`, `is_ancestor(ancestor, joint)`.
 - Immutable and movable; copyable (explicit sharing by reference is the norm, copies are allowed for tools).
+- `fingerprint()`: FNV-1a hash of the joint names and parents (not the rest pose). Clips record the fingerprint of
+  their skeleton, and loading a clip for a different skeleton fails.
 
 ## 5. Pose
 - `Pose(skeleton)` allocates one entry per joint and starts at the rest pose with stiffness 1. After that it never
@@ -95,6 +100,22 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   allocation.
 - Later: cubic-spline keys (glTF `CUBICSPLINE`), compression (quantized rotations, shared constant channels),
   sampling cursors for sequential playback, contact / event / root-motion tracks.
+
+## 6b. Runtime format and import
+- **Runtime format** (core, `archive.hpp`): `save(skeleton)` / `save(clip)` → bytes; `load_skeleton(bytes)`,
+  `load_clip(bytes, skeleton)`; `read_file` / `write_file`. Little-endian, magic + version (`k_archive_version`).
+  Loading treats the bytes as untrusted: sizes are checked before allocating, every invariant `sample()` relies on is
+  validated (offsets, key order, finite values, ranges), skeletons are rebuilt through `SkeletonBuilder`, and the
+  skeleton fingerprint must match. Corrupt data is `InvalidData`, never undefined behavior.
+- **glTF import** (`bytee::anim_importer`, cgltf linked privately): `import_gltf(path)` → `GltfAsset { skeleton,
+  skins, clips }`.
+  - Skeleton: every skin joint plus all their ancestor nodes (e.g. `Armature` above the root joint), so clips keep
+    glTF's local-transform meaning exactly; without skins, every node. Matrix nodes are decomposed.
+  - Names: node names; empty → `node_<i>`, duplicates → `<name>_<i>`. Unnamed animations → `animation_<i>`.
+  - Skins: skin joint → skeleton joint mapping (the order mesh `JOINTS_0` indexes) and inverse bind matrices.
+  - Clips: one per animation. Weights (morph) channels and channels on nodes outside the skeleton are ignored;
+    `CUBICSPLINE` keeps the values and drops the tangents (linear); keys repeating the previous time replace it.
+  - FBX (e.g. Mixamo) is not supported; convert to glTF.
 
 ## 7. Pose algebra (planned)
 - Code-first expressions build an immutable description:
@@ -144,4 +165,9 @@ with a weight. The solver (two-bone, FABRIK / CCD, later whole-body) is chosen p
 - Options: `BYTEE_ANIM_ASSERTS`, `BYTEE_ANIM_WARNINGS_AS_ERRORS`, `BYTEE_ANIM_LTO`, `BYTEE_ANIM_BUILD_TESTS`,
   `BYTEE_ANIM_BUILD_BENCHMARKS`, `BYTEE_ANIM_SANITIZE`, `BYTEE_ANIM_BYTEMATH_DIR`.
 - doctest unit tests; death tests for asserts (registered only when the library is built with asserts on).
-- Visual tests and samples with ByteRender come with the importer (roadmap step 5).
+- Importer tests use Khronos glTF sample models, downloaded at configure time into the build tree (never committed)
+  from `KhronosGroup/glTF-Sample-Assets` at a pinned commit and verified by SHA-256: CesiumMan (CC-BY 4.0, Cesium),
+  Fox (CC0 / CC-BY 4.0, PixelMannen / @tomkranis / @AsoboStudio / @scurest), RiggedSimple and RiggedFigure
+  (CC-BY 4.0).
+- Option `BYTEE_ANIM_BUILD_IMPORTER` (default on) builds the importer and fetches cgltf (pinned, SHA-256).
+- Visual tests and samples with ByteRender come in roadmap step 5.

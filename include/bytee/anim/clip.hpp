@@ -51,6 +51,8 @@ enum class Wrap : std::uint8_t {
 
 namespace detail {
 
+struct ClipAccess; // archive.cpp: reads and writes a clip's channels
+
 // One channel type for every joint: joint j's keys are [offsets[j], offsets[j + 1]) in times / values.
 template <class Value_>
 struct Channel {
@@ -66,6 +68,7 @@ class Clip {
 private:
     std::string name_;
     float duration_ = 0.0f;
+    std::uint64_t skeleton_fingerprint_ = 0;
     detail::Channel<math::Vec3> translations_;
     detail::Channel<math::Quat> rotations_;
     detail::Channel<math::Vec3> scales_;
@@ -77,6 +80,8 @@ public:
 
     [[nodiscard]] std::string_view name() const noexcept { return name_; }
     [[nodiscard]] float duration() const noexcept { return duration_; }
+    // Skeleton::fingerprint() of the skeleton the clip was built for.
+    [[nodiscard]] std::uint64_t skeleton_fingerprint() const noexcept { return skeleton_fingerprint_; }
     [[nodiscard]] std::size_t joint_count() const noexcept { return rotations_.interpolation.size(); }
     // Keys over all joints and channels, including the single keys of rest-value channels.
     [[nodiscard]] std::size_t key_count() const noexcept {
@@ -93,6 +98,7 @@ public:
 
 private:
     friend class ClipBuilder;
+    friend struct detail::ClipAccess;
 };
 
 // Collects keyframe tracks by joint name and validates them into a Clip for one skeleton. The skeleton must outlive

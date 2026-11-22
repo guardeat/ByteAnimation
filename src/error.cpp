@@ -6,6 +6,7 @@ std::string_view to_string(ErrorCode code) noexcept {
     switch (code) {
     case ErrorCode::InvalidArgument: return "invalid argument";
     case ErrorCode::InvalidData: return "invalid data";
+    case ErrorCode::Io: return "i/o error";
     }
     return "unknown error";
 }

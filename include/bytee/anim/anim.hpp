@@ -2,6 +2,7 @@
 
 // ByteAnimation umbrella header.
 
+#include <bytee/anim/archive.hpp>
 #include <bytee/anim/clip.hpp>
 #include <bytee/anim/config.hpp>
 #include <bytee/anim/error.hpp>

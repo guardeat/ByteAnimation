@@ -44,6 +44,7 @@ private:
     std::vector<std::string> names_;
     std::vector<math::Transform> rest_pose_;
     std::vector<JointIndex> by_name_; // joint indices sorted by name, for find_joint
+    std::uint64_t fingerprint_ = 0;
 
 public:
     // An empty skeleton (no joints); real ones come from SkeletonBuilder::build().
@@ -67,6 +68,10 @@ public:
 
     // True when `ancestor` is `joint` itself or above it in the hierarchy.
     [[nodiscard]] bool is_ancestor(JointIndex ancestor, JointIndex joint) const noexcept;
+
+    // A hash of the joint names and hierarchy (not the rest pose): clips and files built for this skeleton carry it,
+    // so a mismatch is detected when loading.
+    [[nodiscard]] std::uint64_t fingerprint() const noexcept { return fingerprint_; }
 
     [[nodiscard]] std::span<const JointIndex> parents() const noexcept { return parents_; }
     [[nodiscard]] std::span<const math::Transform> rest_pose() const noexcept { return rest_pose_; }

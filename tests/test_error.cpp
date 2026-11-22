@@ -31,4 +31,5 @@ TEST_CASE("Result carries either a value or a formatted error") {
 TEST_CASE("Error codes have readable names") {
     CHECK(anim::to_string(anim::ErrorCode::InvalidArgument) == "invalid argument");
     CHECK(anim::to_string(anim::ErrorCode::InvalidData) == "invalid data");
+    CHECK(anim::to_string(anim::ErrorCode::Io) == "i/o error");
 }

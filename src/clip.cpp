@@ -243,6 +243,7 @@ Result<Clip> ClipBuilder::build() const {
     Clip clip;
     clip.name_ = name_;
     clip.duration_ = duration;
+    clip.skeleton_fingerprint_ = skeleton_->fingerprint();
     Result<detail::Channel<math::Vec3>> translations =
         build_channel<math::Vec3>("translation", translations_, rest_translations, duration);
     if (!translations) {

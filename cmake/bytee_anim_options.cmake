@@ -8,6 +8,7 @@ endif()
 
 option(BYTEE_ANIM_WARNINGS_AS_ERRORS "Treat warnings as errors in ByteAnimation targets" ON)
 option(BYTEE_ANIM_LTO "Link-time optimization for Release builds" ${PROJECT_IS_TOP_LEVEL})
+option(BYTEE_ANIM_BUILD_IMPORTER "Build the glTF importer (bytee::anim_importer, fetches cgltf)" ON)
 option(BYTEE_ANIM_BUILD_TESTS "Build ByteAnimation tests" ${PROJECT_IS_TOP_LEVEL})
 option(BYTEE_ANIM_BUILD_BENCHMARKS "Build ByteAnimation micro-benchmarks" ${PROJECT_IS_TOP_LEVEL})
 

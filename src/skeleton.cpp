@@ -15,6 +15,22 @@ Skeleton::Skeleton(std::vector<JointIndex> parents, std::vector<std::string> nam
     , by_name_(parents_.size()) {
     std::iota(by_name_.begin(), by_name_.end(), JointIndex{0});
     std::ranges::sort(by_name_, [this](JointIndex a, JointIndex b) { return names_[a] < names_[b]; });
+
+    // FNV-1a over each joint's name, a separator and its parent index.
+    std::uint64_t hash = 0xcbf29ce484222325ull;
+    const auto mix = [&hash](unsigned char byte) {
+        hash ^= byte;
+        hash *= 0x100000001b3ull;
+    };
+    for (std::size_t i = 0; i < parents_.size(); ++i) {
+        for (const char c : names_[i]) {
+            mix(static_cast<unsigned char>(c));
+        }
+        mix(0);
+        mix(static_cast<unsigned char>(parents_[i] & 0xFF));
+        mix(static_cast<unsigned char>(parents_[i] >> 8));
+    }
+    fingerprint_ = hash;
 }
 
 std::optional<JointIndex> Skeleton::find_joint(std::string_view name) const noexcept {
