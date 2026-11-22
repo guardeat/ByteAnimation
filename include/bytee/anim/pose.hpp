@@ -62,6 +62,18 @@ public:
     void reset_to_rest(const Skeleton& skeleton) noexcept;
 };
 
+// Blends `a` toward `b` by `weight` (0: a, 1: b) into `out`, per joint scaled by `mask[joint]` when a mask is given
+// (empty span: no mask). Translations, scales and stiffness interpolate linearly, rotations with nlerp. All poses
+// and the mask have the same joint count (asserted); `out` may be `a` or `b`. No allocation.
+void blend_poses(const Pose& a, const Pose& b, float weight, std::span<const float> mask, Pose& out) noexcept;
+
+// Adds the difference between `layer` and `reference` to `base`, scaled by `weight` (and `mask[joint]`), into `out`:
+// rotations base * (reference^-1 * layer)^weight, translations base + (layer - reference) * weight, scales
+// base * (layer / reference)^weight (linearly), stiffness base + (layer - reference) * weight clamped to [0, 1].
+// Same joint counts (asserted); `out` may be `base`. No allocation.
+void add_pose_delta(const Pose& base, const Pose& layer, const Pose& reference, float weight,
+                    std::span<const float> mask, Pose& out) noexcept;
+
 // Local -> model space: `model[i]` is joint i relative to the skeleton's root space. One forward pass (parents come
 // first). `pose` and `model` have the skeleton's joint count (asserted). Like math::Transform composition, exact for
 // uniform scale; use to_model_matrices when non-uniform scale must stay exact.

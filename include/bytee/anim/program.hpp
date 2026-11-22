@@ -1,0 +1,120 @@
+#pragma once
+
+// Program: a compiled motion (immutable, shared by every character that uses it); ProgramState: one character's
+// clip times and parameter values.
+//
+//   anim::ProgramState state{program};
+//   state.set("speed", 0.4f);
+//   state.update(delta_seconds);   // advances every clip
+//   state.evaluate(pose);          // runs the program; no allocation
+//
+// The program is a flat list of instructions over a small stack of poses (post-order: inputs first). Its skeleton
+// and clips must outlive it; a state must not outlive its program.
+
+#include <bytee/anim/clip.hpp>
+#include <bytee/anim/motion.hpp>
+#include <bytee/anim/pose.hpp>
+#include <bytee/anim/skeleton.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace bytee::anim {
+
+namespace detail {
+
+enum class OpCode : std::uint8_t {
+    Rest,     // push the rest pose
+    Clip,     // push clip `slot` sampled at its time
+    Blend,    // pop b, a; push blend(a, b)
+    Additive, // pop reference, layer, base; push base + (layer - reference)
+};
+
+struct Instruction {
+    OpCode op = OpCode::Rest;
+    std::uint16_t mask = 0xFFFF;         // 0xFFFF: no mask
+    std::uint16_t weight_param = 0xFFFF; // 0xFFFF: constant weight
+    std::uint32_t slot = 0;              // Clip: clip slot
+    float weight = 1.0f;
+};
+
+struct ClipSlot {
+    const Clip* clip = nullptr;
+    ClipOptions options;
+};
+
+} // namespace detail
+
+class Program {
+private:
+    const Skeleton* skeleton_ = nullptr;
+    std::vector<detail::Instruction> code_;
+    std::vector<detail::ClipSlot> clip_slots_;
+    std::vector<std::vector<float>> masks_;
+    std::vector<std::string> param_names_;
+    std::vector<float> param_defaults_;
+    std::size_t stack_depth_ = 0;
+
+public:
+    [[nodiscard]] const Skeleton& skeleton() const noexcept { return *skeleton_; }
+
+    [[nodiscard]] std::size_t param_count() const noexcept { return param_names_.size(); }
+    [[nodiscard]] std::string_view param_name(std::size_t index) const noexcept {
+        BYTEE_ANIM_ASSERT(index < param_names_.size(), "parameter {} out of range [0, {})", index, param_names_.size());
+        return param_names_[index];
+    }
+    [[nodiscard]] std::optional<Param> find_param(std::string_view name) const noexcept;
+
+    // Clip nodes, in the order the program samples them.
+    [[nodiscard]] std::size_t clip_count() const noexcept { return clip_slots_.size(); }
+    [[nodiscard]] const Clip& clip(std::size_t slot) const noexcept {
+        BYTEE_ANIM_ASSERT(slot < clip_slots_.size(), "clip slot {} out of range [0, {})", slot, clip_slots_.size());
+        return *clip_slots_[slot].clip;
+    }
+
+    [[nodiscard]] std::size_t instruction_count() const noexcept { return code_.size(); }
+    // Poses a state keeps for evaluation (the deepest nesting of the motion).
+    [[nodiscard]] std::size_t stack_depth() const noexcept { return stack_depth_; }
+
+private:
+    friend class MotionBuilder;
+    friend class ProgramState;
+    Program() noexcept = default;
+};
+
+class ProgramState {
+private:
+    const Program* program_;
+    std::vector<float> clip_times_;
+    std::vector<float> params_;
+    std::vector<Pose> stack_;
+
+public:
+    // Clip times at their start, parameters at their initial values. Allocates the pose stack once.
+    explicit ProgramState(const Program& program);
+
+    [[nodiscard]] const Program& program() const noexcept { return *program_; }
+
+    void set(Param param, float value) noexcept;
+    // False (and nothing changes) when the program has no parameter `name`.
+    bool set(std::string_view name, float value) noexcept;
+    [[nodiscard]] float get(Param param) const noexcept;
+
+    // Seconds into clip `slot` (already wrapped).
+    [[nodiscard]] float clip_time(std::size_t slot) const noexcept;
+    void set_clip_time(std::size_t slot, float seconds) noexcept;
+
+    // Advances every clip by `seconds` times its speed, wrapped by its clip options.
+    void update(float seconds) noexcept;
+    // Runs the program into `pose` (the program's skeleton joint count; asserted). No allocation.
+    void evaluate(Pose& pose) noexcept;
+    // Clip times back to their start, parameters to their initial values.
+    void reset() noexcept;
+};
+
+} // namespace bytee::anim

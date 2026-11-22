@@ -7,6 +7,7 @@ add_executable(bytee_anim_tests
     test_config.cpp
     test_config_disabled.cpp
     test_error.cpp
+    test_motion.cpp
     test_pose.cpp
     test_skeleton.cpp
 )
@@ -56,4 +57,6 @@ if(BYTEE_ANIM_LIBRARY_ASSERTS)
         "message:   joint 1 out of range [[]0, 1[)]")
     bytee_anim_add_death_test(bytee_anim_clip_pose_mismatch death/clip_pose_mismatch.cpp
         "message:   pose has 1 joints, clip 'walk' 2")
+    bytee_anim_add_death_test(bytee_anim_motion_other_builder death/motion_other_builder.cpp
+        "message:   blend: motions of another builder")
 endif()

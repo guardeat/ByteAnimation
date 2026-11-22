@@ -39,7 +39,9 @@ add_library(bytee_anim STATIC
     src/archive.cpp
     src/clip.cpp
     src/error.cpp
+    src/motion.cpp
     src/pose.cpp
+    src/program.cpp
     src/skeleton.cpp
 )
 add_library(bytee::anim ALIAS bytee_anim)

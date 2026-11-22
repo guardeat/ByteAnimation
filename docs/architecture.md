@@ -30,7 +30,9 @@ include/bytee/anim/
   config.hpp         BYTEE_ANIM_ASSERT and build switches
   error.hpp          ErrorCode, Error, Result<T>, make_error
   skeleton.hpp       Skeleton (immutable joint hierarchy), SkeletonBuilder, JointIndex
-  pose.hpp           Pose (local transforms + stiffness, SoA), local → model
+  pose.hpp           Pose (local transforms + stiffness, SoA), local → model, blend_poses, add_pose_delta
+  motion.hpp         MotionBuilder, Motion, Param, Mask, Weight, blend / additive
+  program.hpp        Program (compiled motion), ProgramState (per character)
   clip.hpp           Clip (keyframe channels), ClipBuilder, sampling, Wrap, Interpolation
   archive.hpp        runtime file format: save / load skeletons and clips, file helpers
 importer/
@@ -117,17 +119,38 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
     `CUBICSPLINE` keeps the values and drops the tangents (linear); keys repeating the previous time replace it.
   - FBX (e.g. Mixamo) is not supported; convert to glTF.
 
-## 7. Pose algebra (planned)
-- Code-first expressions build an immutable description:
+## 7. Pose algebra
+- **Describe** with a `MotionBuilder{skeleton}` (code-first; a visual editor is optional, never required):
   ```cpp
-  auto move = blend(idle, walk, run).by(speed);         // a 1D blend space, phase-synced
-  auto body = move + additive(aim_grid).by(yaw, pitch).masked(upper_body);
+  anim::MotionBuilder m{skeleton};
+  const anim::Param speed = m.param("speed");
+  const anim::Motion move = blend(m.clip(walk), m.clip(run), speed);                    // 0: walk, 1: run
+  const anim::Motion body = blend(move, m.clip(wave), 1.0f, m.subtree_mask("spine"));    // upper-body layer
+  anim::Result<anim::Program> program = m.compile(additive(body, m.clip(lean), 0.5f));
   ```
-- `compile(description, skeleton)` → `Program`: flat instructions over a small pose stack. A thousand characters
-  share one program; each keeps an instance (clip times, weights, inertialization state).
-- Stiffness rules: blends interpolate stiffness like any channel; additive layers add their stiffness delta and
-  clamp; masks select per joint; an explicit `stiffness(...)` node overrides.
-- The same description will be loadable from data later (editor optional, never required).
+  - Nodes: `rest()`, `clip(clip, {speed, wrap, start_time})`, `blend(a, b, weight, mask?)`,
+    `additive(base, layer, [reference = rest], weight, mask?)`. Free functions `blend` / `additive` read like math.
+  - `Weight`: a constant in [0, 1] or a `Param` (named float, clamped to [0, 1] when used as a weight).
+  - `Mask`: per-joint weights; `subtree_mask(joint, weight)` or explicit weights.
+  - A `Motion` is a handle (builder + node index); mixing motions of two builders asserts. The builder records the
+    first mistake (unknown mask joint, foreign clip, duplicate parameter, weight outside [0, 1]) and `compile()`
+    returns it as `InvalidArgument`.
+- **Compile** → `Program`: post-order instructions over a pose stack (`Rest`, `Clip`, `Blend`, `Additive`), clip
+  slots (one per clip node use), masks, parameter names and defaults, and the maximum stack depth. Compilation is
+  iterative (deep motions cannot overflow the call stack). Immutable; shared by any number of characters. The
+  skeleton and clips must outlive it.
+- **Run** with a `ProgramState{program}` per character: clip times and parameter values, plus `stack_depth` poses
+  allocated once. `set(param | name, value)`, `update(seconds)` advances every clip by its speed and wraps it,
+  `evaluate(pose)` runs the instructions without allocating, `set_clip_time`, `reset`.
+- **Pose operations** (`pose.hpp`), also usable directly:
+  - `blend_poses(a, b, w, mask, out)`: lerp translation / scale / stiffness, nlerp rotation, per-joint weight
+    `w * mask[j]`.
+  - `add_pose_delta(base, layer, reference, w, mask, out)`: rotation `base * nlerp(identity, reference⁻¹ * layer,
+    w)`, translation `base + (layer - reference) * w`, scale `base * lerp(1, layer / reference, w)`, stiffness
+    `saturate(base + (layer - reference) * w)`.
+  - **Stiffness rules**: blends interpolate it, additive layers add their difference (clamped), masks select it per
+    joint — so stiffness authored in clips survives every combination.
+- Later: pruning of zero-weight branches, shared clip times for reused clip nodes, data-loaded descriptions.
 
 ## 8. Transitions and synchronization (planned)
 - **Inertialization** by default: `play(x)` switches at once; the difference between the old and new pose decays
@@ -179,7 +202,9 @@ with a weight. The solver (two-bone, FABRIK / CCD, later whole-body) is chosen p
 - `01_clip_player [model.glb] [--frames N]`: plays the clips of a skinned glTF character (default: the Khronos
   models). GPU linear blend skinning (vertices pulled by device address, joint matrices `model[joint] *
   inverse_bind[joint]` in a per-frame buffer), the skeleton drawn on top colored by stiffness, an ImGui panel with
-  model / clip selection, play / pause / loop / speed, a timeline to scrub, and a stiffness preview. Orbit camera.
+  model / clip selection, a second clip blended on top (a `MotionBuilder` program; the second clip follows at the
+  same normalized time until phase sync exists), play / pause / loop / speed, a timeline to scrub, and a stiffness
+  preview. Orbit camera.
   `--frames N` exits after N frames and also switches model and clip on the way (automated runs).
 - `01_clip_player [model.glb] --screenshot out.ppm [--time t]`: no window; renders one frame offscreen and writes
   it (visual checks in automated runs).
