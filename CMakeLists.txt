@@ -39,6 +39,7 @@ add_library(bytee_anim STATIC
     src/archive.cpp
     src/clip.cpp
     src/error.cpp
+    src/inertializer.cpp
     src/motion.cpp
     src/pose.cpp
     src/program.cpp

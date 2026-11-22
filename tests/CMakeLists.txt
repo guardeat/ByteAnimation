@@ -7,6 +7,7 @@ add_executable(bytee_anim_tests
     test_config.cpp
     test_config_disabled.cpp
     test_error.cpp
+    test_inertializer.cpp
     test_motion.cpp
     test_pose.cpp
     test_skeleton.cpp

@@ -33,6 +33,7 @@ include/bytee/anim/
   pose.hpp           Pose (local transforms + stiffness, SoA), local → model, blend_poses, add_pose_delta
   motion.hpp         MotionBuilder, Motion, Param, Mask, Weight, blend / additive
   program.hpp        Program (compiled motion), ProgramState (per character)
+  inertializer.hpp   Inertializer: instant switches with decaying offsets
   clip.hpp           Clip (keyframe channels), ClipBuilder, sampling, Wrap, Interpolation
   archive.hpp        runtime file format: save / load skeletons and clips, file helpers
 importer/
@@ -164,11 +165,27 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
     joint — so stiffness authored in clips survives every combination.
 - Later: pruning of zero-weight branches of plain blends, shared clip times for reused clip nodes, data-loaded descriptions.
 
-## 8. Transitions and synchronization (planned)
-- **Inertialization** by default: `play(x)` switches at once; the difference between the old and new pose decays
-  over a short time (per-joint offsets with velocities, using ByteMath rotation vectors).
-- **Phase sync from contacts**: the importer detects foot contacts per clip; they define a gait phase, so
-  locomotion clips blend in step without hand-placed markers. Contacts also feed foot goals and physics support.
+## 8. Transitions and synchronization
+### Inertialization (step 8)
+- `Inertializer{skeleton}` switches motions instantly and fades the difference (D. Bollo, "Inertialization", GDC
+  2016; critically damped form from D. Holden, "Spring-It-On", 2021):
+  ```cpp
+  state.evaluate(pose);                        // whatever plays now
+  if (switched) inertia.transition(pose, 0.1f); // halflife in seconds
+  inertia.update(pose, dt);                    // pose becomes the output
+  ```
+- At `transition`, per joint: offset = (last output extrapolated one frame with its velocity) − new pose, velocity =
+  the last output's velocity (the new motion's velocity is unknown; the offset carries the old momentum).
+  Translation, rotation (rotation vector, `output = exp(offset) * target`), scale and stiffness (clamped to [0, 1]).
+- `update`: decays every offset exactly (`x(t) = (x0 + (v0 + y x0) t) e^(-y t)`, `y = 2 ln 2 / halflife`, so any
+  frame rate gives the same curve), except right after a transition, then adds it to the pose and records the output
+  (two pose buffers, swapped; no allocation).
+- No crossfade: the old motion is never evaluated after the switch. A transition during a transition starts from the
+  actual output, so it is seamless. `reset()` after teleports; `is_active()`.
+- The Character API (step 10) uses it for `play()`.
+
+### Phase sync (step 9)
+Planned: foot contacts per clip define sync markers; synced blend spaces advance a shared phase.
 
 ## 9. Goals (planned)
 Declarative constraints solved after the program: `feet_on(ground)`, `look_at(target)`, `hand_on(handle)`, each
@@ -215,7 +232,8 @@ with a weight. The solver (two-bone, FABRIK / CCD, later whole-body) is chosen p
   models). GPU linear blend skinning (vertices pulled by device address, joint matrices `model[joint] *
   inverse_bind[joint]` in a per-frame buffer), the skeleton drawn on top colored by stiffness, an ImGui panel with
   model / clip selection, a second clip blended on top (a 1D blend space in a `MotionBuilder` program; it follows at the
-  same normalized time until phase sync exists), play / pause / loop / speed, a timeline to scrub, and a stiffness
+  same normalized time until phase sync exists), smooth (inertialized) switches with an adjustable half-life,
+  play / pause / loop / speed, a timeline to scrub, and a stiffness
   preview. Orbit camera.
   `--frames N` exits after N frames and also switches model and clip on the way (automated runs).
 - `01_clip_player [model.glb] --screenshot out.ppm [--time t]`: no window; renders one frame offscreen and writes

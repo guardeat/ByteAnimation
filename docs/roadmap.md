@@ -27,7 +27,8 @@ samples run (zero noise) → one commit.
   `compile` → `Program`; `ProgramState` per character; `blend_poses` / `add_pose_delta`. Sample: blend two clips.
 - [x] **Step 7 — Blend spaces.** 1D / 2D blend spaces (gradient band interpolation) over parameters; samples with
   zero weight are skipped.
-- [ ] **Step 8 — Inertialization.** `play()` without transition setup.
+- [x] **Step 8 — Inertialization.** `Inertializer`: instant switches, decaying per-joint offsets (critically damped,
+  frame-rate independent), stiffness included. Sample: smooth clip / blend switches.
 - [ ] **Step 9 — Contacts & phase sync.** Foot contact detection in the importer, gait phase, synced blending.
 
 ## Phase 3 — Control
