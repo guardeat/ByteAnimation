@@ -1,0 +1,35 @@
+bytee_anim_fetch_doctest()
+
+add_executable(bytee_anim_tests
+    main.cpp
+    test_config.cpp
+    test_config_disabled.cpp
+    test_error.cpp
+)
+target_include_directories(bytee_anim_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(bytee_anim_tests PRIVATE bytee::anim bytee_anim_doctest)
+bytee_anim_configure_target(bytee_anim_tests)
+add_test(NAME bytee_anim_tests COMMAND bytee_anim_tests)
+
+# Death tests: the program must abort with the expected report.
+function(bytee_anim_add_death_test name source expected)
+    add_executable(${name} ${source})
+    target_link_libraries(${name} PRIVATE bytee::anim)
+    bytee_anim_configure_target(${name})
+    add_test(NAME ${name}
+        COMMAND "${CMAKE_COMMAND}" "-DEXECUTABLE=$<TARGET_FILE:${name}>" "-DEXPECTED=${expected}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/death/expect_abort.cmake"
+    )
+endfunction()
+
+# The assert macro itself (header-only: asserts forced on in this program).
+bytee_anim_add_death_test(bytee_anim_assert_failure death/assert_failure.cpp
+    "tests[/\\\\]death[/\\\\]assert_failure.cpp:8: in '[^']*main[^']*'.*condition: joint < count.*message:   joint 7 out of range [[]0, 4[)]")
+target_compile_definitions(bytee_anim_assert_failure PRIVATE BYTEE_ANIM_ENABLE_ASSERTS)
+
+# Asserts inside the compiled library fire only when the library is built with asserts on.
+if(BYTEE_ANIM_ASSERTS STREQUAL "ON" OR (BYTEE_ANIM_ASSERTS STREQUAL "AUTO" AND CMAKE_BUILD_TYPE STREQUAL "Debug"))
+    set(BYTEE_ANIM_LIBRARY_ASSERTS ON)
+else()
+    set(BYTEE_ANIM_LIBRARY_ASSERTS OFF)
+endif()

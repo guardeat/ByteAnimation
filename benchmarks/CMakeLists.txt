@@ -1,0 +1,3 @@
+add_executable(bytee_anim_benchmarks main.cpp)
+target_link_libraries(bytee_anim_benchmarks PRIVATE bytee::anim)
+bytee_anim_configure_target(bytee_anim_benchmarks)

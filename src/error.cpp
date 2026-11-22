@@ -1,0 +1,13 @@
+#include <bytee/anim/error.hpp>
+
+namespace bytee::anim {
+
+std::string_view to_string(ErrorCode code) noexcept {
+    switch (code) {
+    case ErrorCode::InvalidArgument: return "invalid argument";
+    case ErrorCode::InvalidData: return "invalid data";
+    }
+    return "unknown error";
+}
+
+} // namespace bytee::anim

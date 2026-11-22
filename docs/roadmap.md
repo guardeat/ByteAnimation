@@ -8,7 +8,7 @@ samples run (zero noise) → one commit.
   C++23 library `bytee::anim`; core depends only on ByteMath; pose = transform + stiffness; code-first pose algebra
   compiled to shared programs; inertialization by default; Jolt in a separate physics module; ByteRender only in
   samples.
-- [ ] **Step 1 — Build system.** CMake (static `bytee::anim`, ByteMath from the sibling directory), presets
+- [x] **Step 1 — Build system.** CMake (static `bytee::anim`, ByteMath from the sibling directory), presets
   (debug / release / asan / tsan), warnings as errors, LTO, sanitizers, `format` / `format_check`, doctest and
   death-test harness, `config.hpp` (`BYTEE_ANIM_ASSERT`), `error.hpp` (`Result<T>`).
 - [ ] **Step 2 — Skeleton & pose.** `SkeletonBuilder` → `Skeleton` (validation, parents-first sort, name lookup),
