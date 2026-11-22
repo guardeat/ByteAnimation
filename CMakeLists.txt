@@ -32,6 +32,8 @@ bytee_anim_add_bytemath()
 # bytee::anim — the core library.
 add_library(bytee_anim STATIC
     src/error.cpp
+    src/pose.cpp
+    src/skeleton.cpp
 )
 add_library(bytee::anim ALIAS bytee_anim)
 target_include_directories(bytee_anim PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)

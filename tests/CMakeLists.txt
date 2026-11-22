@@ -5,6 +5,8 @@ add_executable(bytee_anim_tests
     test_config.cpp
     test_config_disabled.cpp
     test_error.cpp
+    test_pose.cpp
+    test_skeleton.cpp
 )
 target_include_directories(bytee_anim_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(bytee_anim_tests PRIVATE bytee::anim bytee_anim_doctest)
@@ -32,4 +34,11 @@ if(BYTEE_ANIM_ASSERTS STREQUAL "ON" OR (BYTEE_ANIM_ASSERTS STREQUAL "AUTO" AND C
     set(BYTEE_ANIM_LIBRARY_ASSERTS ON)
 else()
     set(BYTEE_ANIM_LIBRARY_ASSERTS OFF)
+endif()
+
+if(BYTEE_ANIM_LIBRARY_ASSERTS)
+    bytee_anim_add_death_test(bytee_anim_pose_size_mismatch death/pose_size_mismatch.cpp
+        "condition: pose.joint_count[(][)] == count.*message:   pose has 1 joints, skeleton 2")
+    bytee_anim_add_death_test(bytee_anim_joint_out_of_range death/joint_out_of_range.cpp
+        "message:   joint 1 out of range [[]0, 1[)]")
 endif()

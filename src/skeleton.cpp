@@ -1,0 +1,122 @@
+#include <bytee/anim/skeleton.hpp>
+
+#include <algorithm>
+#include <numeric>
+#include <unordered_map>
+#include <utility>
+
+namespace bytee::anim {
+
+Skeleton::Skeleton(std::vector<JointIndex> parents, std::vector<std::string> names,
+                   std::vector<math::Transform> rest_pose)
+    : parents_(std::move(parents))
+    , names_(std::move(names))
+    , rest_pose_(std::move(rest_pose))
+    , by_name_(parents_.size()) {
+    std::iota(by_name_.begin(), by_name_.end(), JointIndex{0});
+    std::ranges::sort(by_name_, [this](JointIndex a, JointIndex b) { return names_[a] < names_[b]; });
+}
+
+std::optional<JointIndex> Skeleton::find_joint(std::string_view name) const noexcept {
+    const auto found = std::ranges::lower_bound(by_name_, name, std::less{},
+                                                [this](JointIndex joint) { return std::string_view{names_[joint]}; });
+    if (found == by_name_.end() || names_[*found] != name) {
+        return std::nullopt;
+    }
+    return *found;
+}
+
+bool Skeleton::is_ancestor(JointIndex ancestor, JointIndex joint) const noexcept {
+    BYTEE_ANIM_ASSERT(ancestor < parents_.size(), "joint {} out of range [0, {})", ancestor, parents_.size());
+    BYTEE_ANIM_ASSERT(joint < parents_.size(), "joint {} out of range [0, {})", joint, parents_.size());
+    // Parents come first: walking up only ever decreases the index, so stop once below `ancestor`.
+    while (joint != k_no_parent && joint >= ancestor) {
+        if (joint == ancestor) {
+            return true;
+        }
+        joint = parents_[joint];
+    }
+    return false;
+}
+
+SkeletonBuilder& SkeletonBuilder::add(JointDesc joint) {
+    joints_.push_back(std::move(joint));
+    return *this;
+}
+
+Result<Skeleton> SkeletonBuilder::build() const {
+    const std::size_t count = joints_.size();
+    if (count == 0) {
+        return make_error(ErrorCode::InvalidData, "skeleton has no joints");
+    }
+    if (count > k_max_joints) {
+        return make_error(ErrorCode::InvalidData, "skeleton has {} joints, more than the maximum of {}", count,
+                          k_max_joints);
+    }
+
+    // Names -> description indices.
+    std::unordered_map<std::string_view, std::size_t> by_name;
+    by_name.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::string& name = joints_[i].name;
+        if (name.empty()) {
+            return make_error(ErrorCode::InvalidData, "joint {} has no name", i);
+        }
+        if (!by_name.emplace(name, i).second) {
+            return make_error(ErrorCode::InvalidData, "duplicate joint name '{}'", name);
+        }
+    }
+
+    // Children in order of addition, and the roots.
+    std::vector<std::vector<std::size_t>> children(count);
+    std::vector<std::size_t> roots;
+    for (std::size_t i = 0; i < count; ++i) {
+        const JointDesc& joint = joints_[i];
+        if (joint.parent.empty()) {
+            roots.push_back(i);
+            continue;
+        }
+        const auto parent = by_name.find(joint.parent);
+        if (parent == by_name.end()) {
+            return make_error(ErrorCode::InvalidData, "joint '{}' has unknown parent '{}'", joint.name, joint.parent);
+        }
+        children[parent->second].push_back(i);
+    }
+
+    // Depth-first from each root: every joint comes after its parent. Joints on a cycle are never reached.
+    constexpr std::size_t k_unvisited = static_cast<std::size_t>(-1);
+    std::vector<std::size_t> new_index(count, k_unvisited);
+    std::vector<std::size_t> order;
+    order.reserve(count);
+    std::vector<std::size_t> stack;
+    for (const std::size_t root : roots) {
+        stack.push_back(root);
+        while (!stack.empty()) {
+            const std::size_t joint = stack.back();
+            stack.pop_back();
+            new_index[joint] = order.size();
+            order.push_back(joint);
+            // Reversed, so the first child is visited first.
+            stack.insert(stack.end(), children[joint].rbegin(), children[joint].rend());
+        }
+    }
+    if (order.size() != count) {
+        const auto unreached = std::ranges::find(new_index, k_unvisited);
+        const std::size_t joint = static_cast<std::size_t>(unreached - new_index.begin());
+        return make_error(ErrorCode::InvalidData, "joint '{}' is part of a parent cycle", joints_[joint].name);
+    }
+
+    std::vector<JointIndex> parents(count);
+    std::vector<std::string> names(count);
+    std::vector<math::Transform> rest_pose(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const JointDesc& joint = joints_[order[i]];
+        parents[i] =
+            joint.parent.empty() ? k_no_parent : static_cast<JointIndex>(new_index[by_name.find(joint.parent)->second]);
+        names[i] = joint.name;
+        rest_pose[i] = joint.rest;
+    }
+    return Skeleton{std::move(parents), std::move(names), std::move(rest_pose)};
+}
+
+} // namespace bytee::anim

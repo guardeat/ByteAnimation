@@ -11,7 +11,7 @@ samples run (zero noise) → one commit.
 - [x] **Step 1 — Build system.** CMake (static `bytee::anim`, ByteMath from the sibling directory), presets
   (debug / release / asan / tsan), warnings as errors, LTO, sanitizers, `format` / `format_check`, doctest and
   death-test harness, `config.hpp` (`BYTEE_ANIM_ASSERT`), `error.hpp` (`Result<T>`).
-- [ ] **Step 2 — Skeleton & pose.** `SkeletonBuilder` → `Skeleton` (validation, parents-first sort, name lookup),
+- [x] **Step 2 — Skeleton & pose.** `SkeletonBuilder` → `Skeleton` (validation, parents-first sort, name lookup),
   `Pose` (SoA + stiffness), local → model. Tests, benchmark of local → model.
 
 ## Phase 1 — See something move
