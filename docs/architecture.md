@@ -31,6 +31,7 @@ include/bytee/anim/
   error.hpp          ErrorCode, Error, Result<T>, make_error
   skeleton.hpp       Skeleton (immutable joint hierarchy), SkeletonBuilder, JointIndex
   pose.hpp           Pose (local transforms + stiffness, SoA), local → model
+  clip.hpp           Clip (keyframe channels), ClipBuilder, sampling, Wrap, Interpolation
 src/                 implementations
 tests/               doctest unit tests and death tests
 benchmarks/          micro-benchmarks
@@ -76,10 +77,24 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   thanks to the parents-first order. Output spans are caller-owned (no allocation).
 - `reset_to_rest(skeleton)` restores the rest pose and stiffness 1.
 
-## 6. Clips (planned, step 3)
-Keyframes per joint and channel (translation / rotation / scale / stiffness), sampled at any time with looping or
-clamping. Compression (quantized rotations, removed constant channels) after correctness. Contacts (feet), events
-and root motion are extra tracks on the clip.
+## 6. Clips
+- Built with a `ClipBuilder{skeleton, name}` from keyframe tracks by joint name; `build()` returns `Result<Clip>`.
+  The clip is bound to that skeleton's joint order (retargeting comes later).
+  - Tracks: `translation`, `rotation`, `scale`, `stiffness` (`Key<T> { time, value }`), each `Interpolation::Linear`
+    (rotations: `nlerp`, shortest path) or `Interpolation::Step`.
+  - Duration: explicit (`duration(seconds)`, must cover every key) or the time of the last key.
+  - Errors (`InvalidData`): unknown joints, duplicate tracks, empty tracks, negative / non-increasing key times,
+    keys after the duration, non-finite values, zero quaternions, stiffness outside [0, 1]. A negative duration is
+    `InvalidArgument`. Rotations are normalized.
+- Storage: per channel type, one contiguous array of times and one of values for all joints, indexed by per-joint
+  offsets. **Every joint has every channel**: a channel without keys stores one key with the rest value (stiffness:
+  `k_default_stiffness`), so `sample()` writes a complete pose in one uniform loop.
+- `sample(time, pose, wrap)`: `Wrap::Loop` maps any time into [0, duration), `Wrap::Clamp` into [0, duration].
+  Before the first key a channel holds the first value, after the last key the last value (also when looping —
+  looping clips repeat their first key at the end, as glTF exports do). Keys are found by binary search; no
+  allocation.
+- Later: cubic-spline keys (glTF `CUBICSPLINE`), compression (quantized rotations, shared constant channels),
+  sampling cursors for sequential playback, contact / event / root-motion tracks.
 
 ## 7. Pose algebra (planned)
 - Code-first expressions build an immutable description:

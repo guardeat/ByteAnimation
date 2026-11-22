@@ -2,6 +2,7 @@ bytee_anim_fetch_doctest()
 
 add_executable(bytee_anim_tests
     main.cpp
+    test_clip.cpp
     test_config.cpp
     test_config_disabled.cpp
     test_error.cpp
@@ -41,4 +42,6 @@ if(BYTEE_ANIM_LIBRARY_ASSERTS)
         "condition: pose.joint_count[(][)] == count.*message:   pose has 1 joints, skeleton 2")
     bytee_anim_add_death_test(bytee_anim_joint_out_of_range death/joint_out_of_range.cpp
         "message:   joint 1 out of range [[]0, 1[)]")
+    bytee_anim_add_death_test(bytee_anim_clip_pose_mismatch death/clip_pose_mismatch.cpp
+        "message:   pose has 1 joints, clip 'walk' 2")
 endif()

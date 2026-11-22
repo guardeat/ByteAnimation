@@ -15,7 +15,7 @@ samples run (zero noise) → one commit.
   `Pose` (SoA + stiffness), local → model. Tests, benchmark of local → model.
 
 ## Phase 1 — See something move
-- [ ] **Step 3 — Clips.** Keyframe tracks (translation / rotation / scale / stiffness), sampling into a pose, loop /
+- [x] **Step 3 — Clips.** Keyframe tracks (translation / rotation / scale / stiffness), sampling into a pose, loop /
   clamp. Tests.
 - [ ] **Step 4 — Importer.** glTF (cgltf) → skeleton + clips; runtime file format. Tests with Khronos sample models.
 - [ ] **Step 5 — First sample.** ByteRender sample: a skinned character (CesiumMan) playing a clip, debug skeleton
