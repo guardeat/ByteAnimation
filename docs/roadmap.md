@@ -25,7 +25,8 @@ samples run (zero noise) → one commit.
 ## Phase 2 — Pose algebra
 - [x] **Step 6 — Descriptions & programs.** `MotionBuilder` (rest, clip, blend, additive, masks, parameters);
   `compile` → `Program`; `ProgramState` per character; `blend_poses` / `add_pose_delta`. Sample: blend two clips.
-- [ ] **Step 7 — Blend spaces.** 1D / 2D blend spaces with parameters.
+- [x] **Step 7 — Blend spaces.** 1D / 2D blend spaces (gradient band interpolation) over parameters; samples with
+  zero weight are skipped.
 - [ ] **Step 8 — Inertialization.** `play()` without transition setup.
 - [ ] **Step 9 — Contacts & phase sync.** Foot contact detection in the importer, gait phase, synced blending.
 
@@ -42,7 +43,7 @@ samples run (zero noise) → one commit.
 
 ## Later
 - Secondary motion (springs), retargeting (humanoid profile), LOD, recording / replay, motion matching
-- Clip compression, SIMD pose blending, zero-weight branch pruning
+- Clip compression, SIMD pose blending, zero-weight pruning for plain blends
 - Sample: base color textures (image decoding), smooth normals
 - FBX import (e.g. ufbx) for Mixamo assets; command-line converter (glTF → runtime files)
 - Data-driven descriptions (files), editor tooling

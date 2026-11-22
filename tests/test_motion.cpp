@@ -2,6 +2,7 @@
 // additive layers, parameters, clip times, shared programs).
 
 #include "support/print.hpp"
+#include "support/random.hpp"
 #include "support/skeletons.hpp"
 
 #include <bytee/anim/motion.hpp>
@@ -9,6 +10,8 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
+#include <span>
 #include <vector>
 
 namespace anim = bytee::anim;
@@ -263,4 +266,183 @@ TEST_CASE("compile() reports the first mistake") {
           }) == "mask has 3 weights, the skeleton 11 joints");
     CHECK(error_of([&](anim::MotionBuilder&) { return anim::Motion{}; }) ==
           "compile: the motion belongs to another builder");
+}
+
+TEST_CASE("1D blend space: linear between neighbors, clamped at the ends, at any parameter range") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    // Constant clips: hips at x = 0 (idle), 1 (walk), 3 (run).
+    const auto still_clip = [&](const char* name, float x, float stiffness) {
+        anim::ClipBuilder builder{skeleton, name};
+        builder.translation("hips", {{0.0f, Vec3{x, 1, 0}}}).stiffness("head", {{0.0f, stiffness}});
+        return *builder.build();
+    };
+    const anim::Clip idle = still_clip("idle", 0.0f, 1.0f);
+    const anim::Clip walk = still_clip("walk", 1.0f, 0.5f);
+    const anim::Clip run = still_clip("run", 3.0f, 0.0f);
+    anim::MotionBuilder m{skeleton};
+    const anim::Param speed = m.param("speed");
+    const anim::Program program =
+        compile(m, m.blend_space(speed, {{0.0f, m.clip(idle)}, {1.5f, m.clip(walk)}, {4.0f, m.clip(run)}}));
+    CHECK(program.blend_space_count() == 1);
+    CHECK(program.stack_depth() == 3);
+
+    anim::ProgramState state{program};
+    anim::Pose pose{skeleton};
+    const anim::JointIndex hips = joint(skeleton, "hips");
+    const anim::JointIndex head = joint(skeleton, "head");
+    const auto hips_x_at = [&](float value) {
+        state.set(speed, value);
+        state.evaluate(pose);
+        return pose.translations()[hips].x;
+    };
+    CHECK(hips_x_at(0.0f) == doctest::Approx(0.0f));
+    CHECK(hips_x_at(0.75f) == doctest::Approx(0.5f));
+    CHECK(hips_x_at(1.5f) == doctest::Approx(1.0f));
+    CHECK(hips_x_at(2.75f) == doctest::Approx(2.0f));
+    CHECK(hips_x_at(4.0f) == doctest::Approx(3.0f));
+    CHECK(hips_x_at(-2.0f) == doctest::Approx(0.0f)); // below the first sample
+    CHECK(hips_x_at(9.0f) == doctest::Approx(3.0f));  // above the last
+    state.set(speed, 2.75f);
+    state.evaluate(pose);
+    CHECK(pose.stiffness()[head] == doctest::Approx(0.25f));
+
+    std::array<float, 3> weights{};
+    state.set(speed, 0.75f);
+    state.blend_space_weights(0, weights);
+    CHECK(weights[0] == doctest::Approx(0.5f));
+    CHECK(weights[1] == doctest::Approx(0.5f));
+    CHECK(weights[2] == doctest::Approx(0.0f));
+}
+
+TEST_CASE("2D blend space: each sample alone at its position, smooth normalized weights everywhere") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    const auto still_clip = [&](const char* name, Vec3 hips) {
+        anim::ClipBuilder builder{skeleton, name};
+        builder.translation("hips", {{0.0f, hips}});
+        return *builder.build();
+    };
+    // A 3x3 grid (cocircular points everywhere: triangulations struggle, gradient bands do not) plus an extra point.
+    std::vector<anim::Clip> clips;
+    std::vector<math::Vec2> positions;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            positions.push_back({static_cast<float>(x), static_cast<float>(y)});
+        }
+    }
+    positions.push_back({0.3f, 0.6f});
+    clips.reserve(positions.size());
+    for (const math::Vec2 position : positions) {
+        clips.push_back(still_clip("grid", Vec3{position.x, 1, position.y}));
+    }
+    anim::MotionBuilder m{skeleton};
+    const anim::Param x = m.param("x");
+    const anim::Param y = m.param("y");
+    std::vector<anim::BlendSample2D> samples;
+    for (std::size_t i = 0; i < clips.size(); ++i) {
+        samples.push_back({positions[i], m.clip(clips[i])});
+    }
+    const anim::Program program = compile(m, m.blend_space(x, y, samples));
+    anim::ProgramState state{program};
+    anim::Pose pose{skeleton};
+    const anim::JointIndex hips = joint(skeleton, "hips");
+    std::array<float, 10> weights{};
+
+    for (std::size_t i = 0; i < positions.size(); ++i) {
+        state.set(x, positions[i].x);
+        state.set(y, positions[i].y);
+        state.blend_space_weights(0, weights);
+        for (std::size_t j = 0; j < positions.size(); ++j) {
+            CHECK(weights[j] == doctest::Approx(i == j ? 1.0f : 0.0f));
+        }
+        state.evaluate(pose);
+        CHECK(math::approx_equal(pose.translations()[hips], Vec3{positions[i].x, 1, positions[i].y}));
+    }
+
+    bytee::tests::Random random;
+    for (int i = 0; i < 500; ++i) {
+        const math::Vec2 point{random.uniform(-1.5f, 1.5f), random.uniform(-1.5f, 1.5f)};
+        state.set(x, point.x);
+        state.set(y, point.y);
+        state.blend_space_weights(0, weights);
+        float total = 0.0f;
+        for (const float weight : weights) {
+            CHECK(weight >= 0.0f);
+            total += weight;
+        }
+        CHECK(total == doctest::Approx(1.0f));
+        // Inside the grid, the blended position stays close to the point (gradient bands are not exactly linear
+        // precision, but near it on regular grids).
+        state.evaluate(pose);
+        const Vec3 hips_position = pose.translations()[hips];
+        if (math::abs(point.x) <= 1.0f && math::abs(point.y) <= 1.0f) {
+            CHECK(math::abs(hips_position.x - point.x) < 0.35f);
+            CHECK(math::abs(hips_position.z - point.y) < 0.35f);
+        }
+    }
+}
+
+TEST_CASE("Blend spaces nest inside other motions and report bad samples") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    const anim::Clip walk = moving_clip(skeleton, "walk", 2.0f, 0.4f, 1.0f);
+    const anim::Clip run = moving_clip(skeleton, "run", 4.0f, 1.2f, 0.0f);
+    anim::MotionBuilder m{skeleton};
+    const anim::Param speed = m.param("speed", 1.0f);
+    const anim::Motion space = m.blend_space(speed, {{0.0f, m.clip(walk)}, {1.0f, m.clip(run)}});
+    const anim::Motion single = m.blend_space(speed, {{0.5f, m.rest()}});
+    const anim::Program program = compile(m, blend(space, single, 0.0f));
+    anim::ProgramState state{program};
+    state.update(0.5f);
+    anim::Pose pose{skeleton};
+    state.evaluate(pose);
+    CHECK(pose.translations()[joint(skeleton, "hips")].x == doctest::Approx(2.0f)); // run at 0.5 s
+
+    const auto error_of = [&](auto&& build) {
+        anim::MotionBuilder builder{skeleton};
+        const anim::Result<anim::Program> result = builder.compile(build(builder));
+        REQUIRE_FALSE(result.has_value());
+        return result.error().message;
+    };
+    CHECK(error_of([&](anim::MotionBuilder& b) {
+              return b.blend_space(b.param("s"), std::span<const anim::BlendSample>{});
+          }) == "blend space without samples");
+    CHECK(error_of([&](anim::MotionBuilder& b) {
+              return b.blend_space(b.param("s"), {{1.0f, b.rest()}, {1.0f, b.rest()}});
+          }) == "blend space samples 0 and 1 share a position");
+    CHECK(error_of([&](anim::MotionBuilder& b) { return b.blend_space(anim::Param{7}, {{1.0f, b.rest()}}); }) ==
+          "blend space uses an unknown parameter");
+}
+
+TEST_CASE("Samples with zero weight are skipped, nested blend spaces included, without disturbing the stack") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    const auto still_clip = [&](const char* name, float x) {
+        anim::ClipBuilder builder{skeleton, name};
+        builder.translation("hips", {{0.0f, Vec3{x, 1, 0}}});
+        return *builder.build();
+    };
+    const anim::Clip a = still_clip("a", 1.0f);
+    const anim::Clip b = still_clip("b", 2.0f);
+    const anim::Clip c = still_clip("c", 10.0f);
+    anim::MotionBuilder m{skeleton};
+    const anim::Param outer = m.param("outer");
+    const anim::Param inner = m.param("inner", 0.5f);
+    const anim::Motion inner_space = m.blend_space(inner, {{0.0f, m.clip(a)}, {1.0f, m.clip(b)}});
+    // The outer space's first sample is itself a blend space; its last sample a blend of a clip and the rest pose.
+    const anim::Motion motion =
+        m.blend_space(outer, {{0.0f, inner_space}, {1.0f, m.clip(c)}, {2.0f, blend(m.clip(a), m.rest(), 0.0f)}});
+    const anim::Program program = compile(m, additive(motion, m.rest(), 0.0f));
+    anim::ProgramState state{program};
+    anim::Pose pose{skeleton};
+    const anim::JointIndex hips = joint(skeleton, "hips");
+    const auto hips_x_at = [&](float value) {
+        state.set(outer, value);
+        state.evaluate(pose);
+        return pose.translations()[hips].x;
+    };
+    CHECK(hips_x_at(0.0f) == doctest::Approx(1.5f));  // only the inner space (a / b halfway)
+    CHECK(hips_x_at(1.0f) == doctest::Approx(10.0f)); // the inner space is skipped entirely
+    CHECK(hips_x_at(0.5f) == doctest::Approx(5.75f)); // halfway between them
+    CHECK(hips_x_at(2.0f) == doctest::Approx(1.0f));  // the last sample alone
+    CHECK(hips_x_at(1.5f) == doctest::Approx(5.5f));
+    state.set(inner, 1.0f);
+    CHECK(hips_x_at(0.0f) == doctest::Approx(2.0f));
 }

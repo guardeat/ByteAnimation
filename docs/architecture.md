@@ -130,18 +130,30 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   ```
   - Nodes: `rest()`, `clip(clip, {speed, wrap, start_time})`, `blend(a, b, weight, mask?)`,
     `additive(base, layer, [reference = rest], weight, mask?)`. Free functions `blend` / `additive` read like math.
+  - `blend_space(param, {{position, motion}, ...})` (1D) and `blend_space(x, y, {{{x, y}, motion}, ...})` (2D):
+    samples at parameter values in any range (e.g. m/s, direction). Weights by **gradient band interpolation**
+    (Johansen 2009, cartesian): `w_i = min_j saturate(1 - (p - p_i)·(p_j - p_i) / |p_j - p_i|²)`, normalized. No
+    triangulation, any layout (grids included), smooth; a sample plays alone at its position; 1D reduces to linear
+    interpolation between neighbors, clamped at the ends. Distinct finite positions, at most `k_max_blend_samples`
+    (64) per space.
   - `Weight`: a constant in [0, 1] or a `Param` (named float, clamped to [0, 1] when used as a weight).
   - `Mask`: per-joint weights; `subtree_mask(joint, weight)` or explicit weights.
   - A `Motion` is a handle (builder + node index); mixing motions of two builders asserts. The builder records the
     first mistake (unknown mask joint, foreign clip, duplicate parameter, weight outside [0, 1]) and `compile()`
     returns it as `InvalidArgument`.
-- **Compile** → `Program`: post-order instructions over a pose stack (`Rest`, `Clip`, `Blend`, `Additive`), clip
+- **Compile** → `Program`: post-order instructions over a pose stack (`Rest`, `Clip`, `Blend`, `Additive`,
+  `BlendSpaceBegin` / `SkipIfZero` / `BlendSpace`), clip
   slots (one per clip node use), masks, parameter names and defaults, and the maximum stack depth. Compilation is
   iterative (deep motions cannot overflow the call stack). Immutable; shared by any number of characters. The
   skeleton and clips must outlive it.
+  - Blend spaces compute their weights first (`BlendSpaceBegin`), and each sample's code is preceded by a
+    `SkipIfZero` that jumps over it when its weight is zero (its stack entry is reserved but not written). A 2D space
+    with 9 samples therefore samples only the 2–4 clips that matter. Clip times still advance for every clip, so a
+    skipped clip stays in step when it comes back.
 - **Run** with a `ProgramState{program}` per character: clip times and parameter values, plus `stack_depth` poses
   allocated once. `set(param | name, value)`, `update(seconds)` advances every clip by its speed and wraps it,
-  `evaluate(pose)` runs the instructions without allocating, `set_clip_time`, `reset`.
+  `evaluate(pose)` runs the instructions without allocating, `set_clip_time`, `reset`, `blend_space_weights`
+  (for tools: the current weights of a blend space).
 - **Pose operations** (`pose.hpp`), also usable directly:
   - `blend_poses(a, b, w, mask, out)`: lerp translation / scale / stiffness, nlerp rotation, per-joint weight
     `w * mask[j]`.
@@ -150,7 +162,7 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
     `saturate(base + (layer - reference) * w)`.
   - **Stiffness rules**: blends interpolate it, additive layers add their difference (clamped), masks select it per
     joint — so stiffness authored in clips survives every combination.
-- Later: pruning of zero-weight branches, shared clip times for reused clip nodes, data-loaded descriptions.
+- Later: pruning of zero-weight branches of plain blends, shared clip times for reused clip nodes, data-loaded descriptions.
 
 ## 8. Transitions and synchronization (planned)
 - **Inertialization** by default: `play(x)` switches at once; the difference between the old and new pose decays
@@ -202,7 +214,7 @@ with a weight. The solver (two-bone, FABRIK / CCD, later whole-body) is chosen p
 - `01_clip_player [model.glb] [--frames N]`: plays the clips of a skinned glTF character (default: the Khronos
   models). GPU linear blend skinning (vertices pulled by device address, joint matrices `model[joint] *
   inverse_bind[joint]` in a per-frame buffer), the skeleton drawn on top colored by stiffness, an ImGui panel with
-  model / clip selection, a second clip blended on top (a `MotionBuilder` program; the second clip follows at the
+  model / clip selection, a second clip blended on top (a 1D blend space in a `MotionBuilder` program; it follows at the
   same normalized time until phase sync exists), play / pause / loop / speed, a timeline to scrub, and a stiffness
   preview. Orbit camera.
   `--frames N` exits after N frames and also switches model and clip on the way (automated runs).

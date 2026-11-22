@@ -9,6 +9,8 @@
 //   const anim::Motion leaned = additive(body, m.clip(lean));                // lean delta relative to the rest pose
 //   anim::Result<anim::Program> program = m.compile(leaned);
 //
+//   const anim::Motion locomotion = m.blend_space(speed, {{0.0f, idle}, {1.5f, walk}, {4.0f, run}});   // m/s
+//
 // A Motion is a small handle into its builder; combining motions records nodes, nothing is evaluated. The builder
 // remembers the first mistake (unknown mask joint, clip of another skeleton, ...) and compile() reports it. The
 // skeleton and every clip must outlive the builder and the compiled program.
@@ -16,10 +18,12 @@
 #include <bytee/anim/clip.hpp>
 #include <bytee/anim/error.hpp>
 #include <bytee/anim/skeleton.hpp>
+#include <bytee/math/vec.hpp>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <span>
 #include <string>
@@ -30,6 +34,9 @@ namespace bytee::anim {
 
 class MotionBuilder;
 class Program;
+
+// Samples per blend space (weights are computed in a fixed-size scratch buffer of the program state).
+inline constexpr std::size_t k_max_blend_samples = 64;
 
 // A named float parameter of the program (blend weights read it, clamped to [0, 1]).
 struct Param {
@@ -78,18 +85,38 @@ private:
         , node_(node) {}
 };
 
+// A motion placed at a parameter value in a 1D blend space.
+struct BlendSample {
+    float position = 0.0f;
+    Motion motion;
+};
+
+// A motion placed at a point in a 2D blend space.
+struct BlendSample2D {
+    math::Vec2 position;
+    Motion motion;
+};
+
 namespace detail {
 
-enum class MotionKind : std::uint8_t { Rest, Clip, Blend, Additive };
+enum class MotionKind : std::uint8_t { Rest, Clip, Blend, Additive, BlendSpace };
+
+// A blend space's parameters and sample positions (1D spaces use y = 0 and no y parameter).
+struct BlendSpaceDesc {
+    std::uint16_t param_x = 0;
+    std::uint16_t param_y = 0xFFFF; // 0xFFFF: 1D
+    std::vector<math::Vec2> positions;
+};
 
 struct MotionNode {
     MotionKind kind = MotionKind::Rest;
-    std::array<std::uint32_t, 3> inputs{}; // blend: a, b; additive: base, layer, reference
-    std::uint32_t clip = 0;                // index into the builder's clips
+    std::vector<std::uint32_t> inputs; // blend: a, b; additive: base, layer, reference; blend space: the samples
+    std::uint32_t clip = 0;            // index into the builder's clips
     ClipOptions clip_options;
     float weight = 1.0f;
     std::uint16_t weight_param = 0xFFFF; // 0xFFFF: constant weight
     std::uint16_t mask = 0xFFFF;         // 0xFFFF: no mask
+    std::uint32_t blend_space = 0;       // index into the builder's blend spaces
 };
 
 } // namespace detail
@@ -102,6 +129,7 @@ private:
     std::vector<std::string> param_names_;
     std::vector<float> param_defaults_;
     std::vector<std::vector<float>> masks_;
+    std::vector<detail::BlendSpaceDesc> blend_spaces_;
     std::optional<Error> error_; // the first mistake, reported by compile()
 
 public:
@@ -134,6 +162,20 @@ public:
     [[nodiscard]] Motion additive(Motion base, Motion layer, Motion reference, Weight weight = 1.0f,
                                   std::optional<Mask> mask = std::nullopt);
 
+    // Blends the samples by the parameter's value (any range, e.g. m/s): linear between neighboring positions,
+    // the nearest end outside them. Positions are distinct and finite; at most k_max_blend_samples samples.
+    [[nodiscard]] Motion blend_space(Param param, std::span<const BlendSample> samples);
+    [[nodiscard]] Motion blend_space(Param param, std::initializer_list<BlendSample> samples) {
+        return blend_space(param, std::span{samples.begin(), samples.size()});
+    }
+    // Blends the samples by the point (x, y) with gradient band interpolation (freeform, no triangulation): any
+    // layout works, the weights are smooth, a sample's motion plays alone at its position, and points outside the
+    // samples blend the nearest ones.
+    [[nodiscard]] Motion blend_space(Param x, Param y, std::span<const BlendSample2D> samples);
+    [[nodiscard]] Motion blend_space(Param x, Param y, std::initializer_list<BlendSample2D> samples) {
+        return blend_space(x, y, std::span{samples.begin(), samples.size()});
+    }
+
     // Compiles the motion into a program for this builder's skeleton. Reports the first recorded mistake as an
     // error (ErrorCode::InvalidArgument), or ErrorCode::InvalidArgument for motions of another builder.
     [[nodiscard]] Result<Program> compile(Motion output) const;
@@ -145,6 +187,8 @@ private:
     void fail(Error error);
     [[nodiscard]] bool check_weight(const Weight& weight, std::string_view where);
     [[nodiscard]] bool check_mask(std::optional<Mask> mask, std::string_view where);
+    [[nodiscard]] Motion add_blend_space(Param x, std::optional<Param> y, std::span<const math::Vec2> positions,
+                                         std::span<const Motion> motions);
 };
 
 // Free-function forms: `blend(walk, run, speed)` reads like the math it describes.

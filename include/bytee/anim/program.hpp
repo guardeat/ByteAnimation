@@ -29,17 +29,22 @@ namespace bytee::anim {
 namespace detail {
 
 enum class OpCode : std::uint8_t {
-    Rest,     // push the rest pose
-    Clip,     // push clip `slot` sampled at its time
-    Blend,    // pop b, a; push blend(a, b)
-    Additive, // pop reference, layer, base; push base + (layer - reference)
+    Rest,            // push the rest pose
+    Clip,            // push clip `slot` sampled at its time
+    Blend,           // pop b, a; push blend(a, b)
+    Additive,        // pop reference, layer, base; push base + (layer - reference)
+    BlendSpaceBegin, // compute the weights of blend space `slot`
+    SkipIfZero,      // when sample `sample` of blend space `slot` has no weight: reserve its stack entry, jump
+    BlendSpace,      // pop the samples of blend space `slot`; push their weighted blend
 };
 
 struct Instruction {
     OpCode op = OpCode::Rest;
     std::uint16_t mask = 0xFFFF;         // 0xFFFF: no mask
     std::uint16_t weight_param = 0xFFFF; // 0xFFFF: constant weight
-    std::uint32_t slot = 0;              // Clip: clip slot
+    std::uint32_t slot = 0;              // Clip: clip slot; BlendSpace*, SkipIfZero: blend space
+    std::uint32_t sample = 0;            // SkipIfZero: sample index
+    std::uint32_t jump = 0;              // SkipIfZero: the instruction after the sample's code
     float weight = 1.0f;
 };
 
@@ -56,6 +61,9 @@ private:
     std::vector<detail::Instruction> code_;
     std::vector<detail::ClipSlot> clip_slots_;
     std::vector<std::vector<float>> masks_;
+    std::vector<detail::BlendSpaceDesc> blend_spaces_;
+    std::vector<std::uint32_t> blend_space_offsets_; // first weight of each blend space in ProgramState::weights_
+    std::size_t blend_space_weight_count_ = 0;
     std::vector<std::string> param_names_;
     std::vector<float> param_defaults_;
     std::size_t stack_depth_ = 0;
@@ -77,6 +85,7 @@ public:
         return *clip_slots_[slot].clip;
     }
 
+    [[nodiscard]] std::size_t blend_space_count() const noexcept { return blend_spaces_.size(); }
     [[nodiscard]] std::size_t instruction_count() const noexcept { return code_.size(); }
     // Poses a state keeps for evaluation (the deepest nesting of the motion).
     [[nodiscard]] std::size_t stack_depth() const noexcept { return stack_depth_; }
@@ -93,6 +102,7 @@ private:
     std::vector<float> clip_times_;
     std::vector<float> params_;
     std::vector<Pose> stack_;
+    std::vector<float> weights_; // blend space weights, computed by BlendSpaceBegin
 
 public:
     // Clip times at their start, parameters at their initial values. Allocates the pose stack once.
@@ -115,6 +125,10 @@ public:
     void evaluate(Pose& pose) noexcept;
     // Clip times back to their start, parameters to their initial values.
     void reset() noexcept;
+
+    // The weights blend space `index` gives its samples for the current parameter values (sum 1), into `weights`
+    // (at least as many entries as samples; asserted). For tools and tests.
+    void blend_space_weights(std::size_t index, std::span<float> weights) const noexcept;
 };
 
 } // namespace bytee::anim
