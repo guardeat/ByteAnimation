@@ -75,6 +75,7 @@ function(bytee_anim_add_format_targets)
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS
         "${PROJECT_SOURCE_DIR}/include/*.hpp" "${PROJECT_SOURCE_DIR}/src/*.hpp" "${PROJECT_SOURCE_DIR}/src/*.cpp"
         "${PROJECT_SOURCE_DIR}/importer/*.hpp" "${PROJECT_SOURCE_DIR}/importer/*.cpp"
+        "${PROJECT_SOURCE_DIR}/samples/*.hpp" "${PROJECT_SOURCE_DIR}/samples/*.cpp"
         "${PROJECT_SOURCE_DIR}/tests/*.hpp" "${PROJECT_SOURCE_DIR}/tests/*.cpp"
         "${PROJECT_SOURCE_DIR}/benchmarks/*.hpp" "${PROJECT_SOURCE_DIR}/benchmarks/*.cpp"
     )

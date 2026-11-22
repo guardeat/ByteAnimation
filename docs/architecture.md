@@ -22,7 +22,7 @@ bytee::anim            core: skeleton, pose, clips, pose algebra, character, goa
 bytee::anim_physics    Jolt ragdoll, stiffness → motors, contacts                         (later)
    ↑
 bytee::anim_importer   glTF → skeleton, skins, clips (cgltf, private)                     (step 4)
-samples/               ByteRender samples and visual tests                                (later)
+samples/               ByteRender samples (01_clip_player)                                (step 5)
 ```
 ```
 include/bytee/anim/
@@ -170,4 +170,18 @@ with a weight. The solver (two-bone, FABRIK / CCD, later whole-body) is chosen p
   Fox (CC0 / CC-BY 4.0, PixelMannen / @tomkranis / @AsoboStudio / @scurest), RiggedSimple and RiggedFigure
   (CC-BY 4.0).
 - Option `BYTEE_ANIM_BUILD_IMPORTER` (default on) builds the importer and fetches cgltf (pinned, SHA-256).
-- Visual tests and samples with ByteRender come in roadmap step 5.
+- Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds) builds the samples with ByteRender from
+  `BYTEE_ANIM_BYTERENDER_DIR` (default: the sibling `../ByteRender`, added with `add_subdirectory`; needs Vulkan).
+  The window and ImGui helpers are ByteRender's own sample helpers (`samples/common`), compiled from its tree;
+  ByteRender itself is not modified and depends on neither ByteMath nor ByteAnimation.
+
+## 14. Samples
+- `01_clip_player [model.glb] [--frames N]`: plays the clips of a skinned glTF character (default: the Khronos
+  models). GPU linear blend skinning (vertices pulled by device address, joint matrices `model[joint] *
+  inverse_bind[joint]` in a per-frame buffer), the skeleton drawn on top colored by stiffness, an ImGui panel with
+  model / clip selection, play / pause / loop / speed, a timeline to scrub, and a stiffness preview. Orbit camera.
+  `--frames N` exits after N frames and also switches model and clip on the way (automated runs).
+- `01_clip_player [model.glb] --screenshot out.ppm [--time t]`: no window; renders one frame offscreen and writes
+  it (visual checks in automated runs).
+- Meshes are read by the sample with cgltf (ByteAnimation does not load meshes). Textures are not decoded yet: a
+  clay material with faceted normals from screen-space derivatives (works for meshes without normals, like the Fox).

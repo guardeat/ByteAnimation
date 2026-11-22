@@ -19,8 +19,8 @@ samples run (zero noise) → one commit.
   clamp. Tests.
 - [x] **Step 4 — Importer.** glTF (cgltf) → skeleton, skins, clips (`bytee::anim_importer`); runtime file format
   (`archive.hpp`) with skeleton fingerprints. Tests with Khronos sample models.
-- [ ] **Step 5 — First sample.** ByteRender sample: a skinned character (CesiumMan) playing a clip, debug skeleton
-  overlay, ImGui timeline.
+- [x] **Step 5 — First sample.** `01_clip_player` (ByteRender): skinned characters playing their clips, skeleton
+  overlay colored by stiffness, ImGui timeline, model / clip switching, headless `--screenshot`.
 
 ## Phase 2 — Pose algebra
 - [ ] **Step 6 — Descriptions & programs.** Clip, blend, additive, mask nodes; `compile` → `Program`; instances.
@@ -42,6 +42,7 @@ samples run (zero noise) → one commit.
 ## Later
 - Secondary motion (springs), retargeting (humanoid profile), LOD, recording / replay, motion matching
 - Clip compression, SIMD pose blending
+- Sample: base color textures (image decoding), smooth normals
 - FBX import (e.g. ufbx) for Mixamo assets; command-line converter (glTF → runtime files)
 - Data-driven descriptions (files), editor tooling
 - Shared-library builds, packaging (`install()` + `find_package(ByteAnimation)`)

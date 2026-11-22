@@ -46,3 +46,27 @@ function(bytee_anim_fetch_cgltf)
     set_target_properties(bytee_anim_cgltf PROPERTIES CXX_EXTENSIONS OFF)
     target_compile_features(bytee_anim_cgltf PRIVATE cxx_std_23)
 endfunction()
+
+# Khronos glTF sample models for tests and samples, downloaded into the build tree (never committed) from
+# KhronosGroup/glTF-Sample-Assets at a pinned commit, verified by SHA-256; a matching file is not downloaded again.
+# Licenses: docs/architecture.md §13. Sets <out_dir> to the directory holding <Model>.glb.
+function(bytee_anim_download_test_assets out_dir)
+    set(assets_dir "${PROJECT_BINARY_DIR}/test_assets")
+    set(assets_url "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models")
+    foreach(asset IN ITEMS
+            "CesiumMan:b7001eaeea8254bd44773bcd247e78696d94169388fbb2a1800fc69434e777d9"
+            "Fox:d97044e701822bac5a62696459b27d7b375aada5de8574ed4362edbba94771f7"
+            "RiggedFigure:d6be85417d3e256861ee733eea6916093a7af7c79c16366181fd8abcaeb38cf5"
+            "RiggedSimple:3a79dabb67bb0cd598a18d08b954d9d357c27c30672f82ef5d3f4e7fe6ca3401")
+        string(REPLACE ":" ";" parts "${asset}")
+        list(GET parts 0 model)
+        list(GET parts 1 sha256)
+        file(DOWNLOAD "${assets_url}/${model}/glTF-Binary/${model}.glb" "${assets_dir}/${model}.glb"
+            EXPECTED_HASH SHA256=${sha256} TLS_VERIFY ON STATUS status)
+        list(GET status 0 status_code)
+        if(NOT status_code EQUAL 0)
+            message(FATAL_ERROR "downloading test model ${model} failed: ${status}")
+        endif()
+    endforeach()
+    set(${out_dir} "${assets_dir}" PARENT_SCOPE)
+endfunction()
