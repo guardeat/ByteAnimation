@@ -40,6 +40,44 @@ and standalone: the core depends only on ByteMath. **Performance is a primary go
 8. Data errors (bad files, invalid hierarchies) return `Result<T>` (`std::expected<T, Error>`); programmer errors
    assert.
 
+## Code organization (enforced in review)
+1. **Public headers carry only the public API.** Internal types live in `include/bytee/anim/detail/` (namespace
+   `bytee::anim::detail`, needed by inline code or templates) or in private headers under `src/`. A user reading a
+   public header sees what they can use, nothing else.
+2. **No parallel arrays where a struct fits.** A record (a parameter's name and initial value, a blend space's
+   samples) is a struct; collections hold structs. Structure-of-arrays is reserved for hot per-joint data (`Pose`,
+   clip channels) and is documented where used.
+3. **No sentinel values.** "None" is `std::optional`, an empty span, or a strong id's explicit invalid state — never a
+   bare `0xFFFF` / `-1`.
+4. **Strong ids for indices that cross APIs** (`ParamId`, `MaskId`, ...): distinct types, not interchangeable
+   integers. `JointIndex` stays a plain integer (it indexes the hot per-joint arrays directly).
+5. **One implementation per rule.** Validation, instruction interpretation and binary I/O each exist once and are
+   shared; copying logic between files is a bug.
+6. **Small units.** Guidelines: a file ≤ ~300 lines, a function ≤ ~50 lines, one responsibility per class. Split by
+   responsibility, never arbitrarily.
+7. **Friends only for builder → product and serializer → data**; otherwise construct from a data struct.
+8. **Don't churn good code.** Refactors change what is hard to read, duplicated or fragile — not what already
+   reads well.
+
+### Glossary (use these words consistently)
+| Term | Meaning |
+|---|---|
+| joint | one node of a skeleton (`JointIndex`) |
+| pose | a transform + stiffness per joint (`Pose`) |
+| clip | immutable keyframe animation for one skeleton (`Clip`) |
+| channel | one property of every joint in a clip: translation, rotation, scale or stiffness |
+| track | the keys of one channel for one joint |
+| key | a time and a value |
+| annotations | a clip's contacts, sync markers and events |
+| phase | position within a clip's cycle, from its sync markers |
+| motion | a node of a description built with `MotionBuilder` |
+| program | a compiled motion (`Program`, immutable, shared) |
+| program state | one character's clocks and parameters for a program (`ProgramState`) |
+| clip slot | one use of a clip inside a program (it has its own clock) |
+| blend space | a node blending samples by parameter values |
+| sample | one entry of a blend space (a position and a motion) — never "sample" for sampling a clip inside programs |
+| layer | a program played over a character's base motion |
+
 ## Performance rules
 - No heap allocation, exceptions, RTTI, virtual calls or locks while evaluating a frame (sampling, blending,
   local → model, solving). Buffers are allocated when a character is created, then reused.
