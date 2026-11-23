@@ -39,6 +39,8 @@ add_library(bytee_anim STATIC
     src/archive.cpp
     src/character.cpp
     src/clip.cpp
+    src/clip_annotations.cpp
+    src/clip_builder.cpp
     src/contacts.cpp
     src/error.cpp
     src/inertializer.cpp
@@ -46,6 +48,7 @@ add_library(bytee_anim STATIC
     src/pose.cpp
     src/program.cpp
     src/skeleton.cpp
+    src/validation.cpp
 )
 add_library(bytee::anim ALIAS bytee_anim)
 target_include_directories(bytee_anim PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)

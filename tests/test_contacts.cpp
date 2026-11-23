@@ -193,3 +193,26 @@ TEST_CASE("A synced blend space keeps its clips in phase at a blended rate") {
     CHECK(state.sync_phase(0) == 0.0f);
     CHECK(state.clip_time(0) == doctest::Approx(0.25f));
 }
+
+TEST_CASE("with_annotations replaces all annotations; with_contacts and with_events keep the others") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    const anim::Clip clip = *anim::ClipBuilder{skeleton, "c"}.duration(1.0f).build();
+    const anim::Result<anim::Clip> annotated = clip.with_annotations({.contacts = {{2, 0.5f, 0.6f}, {1, 0.1f, 0.2f}},
+                                                                      .sync_markers = {0.1f, 0.6f},
+                                                                      .events = {{"b", 0.9f}, {"a", 0.2f}}});
+    REQUIRE(annotated.has_value());
+    CHECK(annotated->contacts()[0] == anim::Contact{1, 0.1f, 0.2f});
+    CHECK(annotated->events()[0] == anim::ClipEvent{"a", 0.2f});
+    CHECK(annotated->annotations().sync_markers.size() == 2);
+
+    const anim::Clip recontacted = *annotated->with_contacts({}, {0.3f});
+    CHECK(recontacted.contacts().empty());
+    CHECK(recontacted.events().size() == 2);
+    const anim::Clip silent = *annotated->with_events({});
+    CHECK(silent.events().empty());
+    CHECK(silent.contacts().size() == 2);
+    CHECK(silent.sync_markers().size() == 2);
+
+    CHECK(clip.with_annotations({.sync_markers = {0.5f, 0.2f}}).error().message ==
+          "sync markers must be distinct, sorted and in [0, 1) (marker 1 is 0.2)");
+}

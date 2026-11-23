@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <numeric>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 
@@ -100,8 +101,7 @@ Result<Skeleton> SkeletonBuilder::build() const {
     }
 
     // Depth-first from each root: every joint comes after its parent. Joints on a cycle are never reached.
-    constexpr std::size_t k_unvisited = static_cast<std::size_t>(-1);
-    std::vector<std::size_t> new_index(count, k_unvisited);
+    std::vector<std::optional<std::size_t>> new_index(count); // empty until visited
     std::vector<std::size_t> order;
     order.reserve(count);
     std::vector<std::size_t> stack;
@@ -117,7 +117,7 @@ Result<Skeleton> SkeletonBuilder::build() const {
         }
     }
     if (order.size() != count) {
-        const auto unreached = std::ranges::find(new_index, k_unvisited);
+        const auto unreached = std::ranges::find(new_index, std::optional<std::size_t>{});
         const std::size_t joint = static_cast<std::size_t>(unreached - new_index.begin());
         return make_error(ErrorCode::InvalidData, "joint '{}' is part of a parent cycle", joints_[joint].name);
     }
@@ -127,8 +127,8 @@ Result<Skeleton> SkeletonBuilder::build() const {
     std::vector<math::Transform> rest_pose(count);
     for (std::size_t i = 0; i < count; ++i) {
         const JointDesc& joint = joints_[order[i]];
-        parents[i] =
-            joint.parent.empty() ? k_no_parent : static_cast<JointIndex>(new_index[by_name.find(joint.parent)->second]);
+        parents[i] = joint.parent.empty() ? k_no_parent
+                                          : static_cast<JointIndex>(*new_index[by_name.find(joint.parent)->second]);
         names[i] = joint.name;
         rest_pose[i] = joint.rest;
     }

@@ -29,9 +29,6 @@ namespace {
 void check_counts(std::size_t count, std::size_t other, std::span<const float> mask) noexcept {
     BYTEE_ANIM_ASSERT(other == count, "poses have {} and {} joints", count, other);
     BYTEE_ANIM_ASSERT(mask.empty() || mask.size() == count, "mask has {} joints, poses {}", mask.size(), count);
-    static_cast<void>(count);
-    static_cast<void>(other);
-    static_cast<void>(mask);
 }
 
 } // namespace

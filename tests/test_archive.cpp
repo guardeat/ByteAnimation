@@ -133,3 +133,21 @@ TEST_CASE("Files are written and read back") {
     REQUIRE_FALSE(missing.has_value());
     CHECK(missing.error().code == anim::ErrorCode::Io);
 }
+
+TEST_CASE("Damaged keys are reported like the builder reports them") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    std::vector<std::byte> bytes = anim::save(wave_clip(skeleton));
+    // The last 0.2f in the blob is the second stiffness key of right_arm (the stiffness channel comes last).
+    const float original = 0.2f;
+    const float damaged = 1.5f;
+    std::size_t at = bytes.size();
+    for (std::size_t i = 0; i + sizeof(float) <= bytes.size(); ++i) {
+        if (std::memcmp(bytes.data() + i, &original, sizeof(float)) == 0) {
+            at = i;
+        }
+    }
+    REQUIRE(at < bytes.size());
+    std::memcpy(bytes.data() + at, &damaged, sizeof(float));
+    CHECK(anim::load_clip(bytes, skeleton).error().message ==
+          "corrupt clip data: stiffness key 1 of joint 'right_arm' is 1.5, outside [0, 1]");
+}
