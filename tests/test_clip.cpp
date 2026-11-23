@@ -7,7 +7,10 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <array>
 #include <limits>
+#include <span>
 #include <vector>
 
 namespace anim = bytee::anim;
@@ -181,4 +184,61 @@ TEST_CASE("key_count includes one key per rest-value channel") {
     builder.rotation("head", {{0.0f, Quat{}}, {0.5f, Quat{}}, {1.0f, Quat{}}});
     const anim::Clip clip = build(builder);
     CHECK(clip.key_count() == 4 * skeleton.joint_count() + 2);
+}
+
+TEST_CASE("Long tracks find the right keys at any time") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    // Keys at k / 30 s with value k: linear sampling returns time * 30 (held after the last key).
+    for (const std::size_t key_count : {2u, 3u, 7u, 8u, 61u, 64u, 100u}) {
+        std::vector<anim::StiffnessKey> keys;
+        std::vector<anim::TranslationKey> translations;
+        for (std::size_t k = 0; k < key_count; ++k) {
+            const float time = static_cast<float>(k) / 30.0f;
+            keys.push_back({time, static_cast<float>(k) / static_cast<float>(key_count)});
+            translations.push_back({time, Vec3{static_cast<float>(k), 0, 0}});
+        }
+        anim::ClipBuilder builder{skeleton};
+        builder.duration(static_cast<float>(key_count) / 30.0f)
+            .translation("hips", translations)
+            .stiffness("head", keys, anim::Interpolation::Step);
+        const anim::Clip clip = build(builder);
+        const anim::JointIndex hips = *skeleton.find_joint("hips");
+        const anim::JointIndex head = *skeleton.find_joint("head");
+        anim::Pose pose{skeleton};
+        for (float time = 0.0f; time < clip.duration(); time += 0.0071f) {
+            clip.sample(time, pose, anim::Wrap::Clamp);
+            const float last = static_cast<float>(key_count - 1);
+            CHECK(pose.translations()[hips].x == doctest::Approx(std::min(time * 30.0f, last)).epsilon(1e-4));
+            const std::size_t previous = std::min(static_cast<std::size_t>(time * 30.0f), key_count - 1);
+            const float expected = keys[previous].time <= time ? keys[previous].value : keys[previous - 1].value;
+            CHECK(pose.stiffness()[head] == expected);
+        }
+    }
+}
+
+TEST_CASE("Tracks accept braced lists, vectors, arrays and spans") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    const std::vector<anim::ScaleKey> scales{{0.0f, Vec3{1, 1, 1}}, {1.0f, Vec3{2, 2, 2}}};
+    const std::array<anim::StiffnessKey, 2> stiffness{{{0.0f, 1.0f}, {1.0f, 0.5f}}};
+    anim::ClipBuilder builder{skeleton};
+    builder.translation("hips", {{0.0f, Vec3{}}, {1.0f, Vec3{1, 0, 0}}})
+        .scale("spine", scales)
+        .stiffness("head", stiffness)
+        .rotation("head", std::span<const anim::RotationKey>{});
+    CHECK(build_error(builder).message == "rotation track of joint 'head' has no keys");
+}
+
+TEST_CASE("Events from the builder are validated and sorted") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    anim::ClipBuilder builder{skeleton, "steps"};
+    builder.duration(1.0f).event("right", 0.75f).event("left", 0.25f);
+    const anim::Clip clip = build(builder);
+    REQUIRE(clip.events().size() == 2);
+    CHECK(clip.events()[0] == anim::ClipEvent{"left", 0.25f});
+    CHECK(clip.events()[1] == anim::ClipEvent{"right", 0.75f});
+
+    builder.event("late", 2.0f);
+    CHECK(build_error(builder).message == "event 'late' at 2s is outside [0, 1]");
+    CHECK(build_error(anim::ClipBuilder{skeleton, "steps"}.event("", 0.0f)).message ==
+          "clip 'steps' has an event without a name");
 }
