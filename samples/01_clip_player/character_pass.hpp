@@ -6,7 +6,7 @@
 // flight (the swapchain's throttling keeps the GPU from reading one while it is rewritten), and read by the shaders
 // through their device addresses. The mesh itself is uploaded once per character.
 
-#include "character.hpp"
+#include "character_model.hpp"
 
 #include <bytee/core/result.hpp>
 #include <bytee/math/mat.hpp>
@@ -62,7 +62,7 @@ public:
 
     // Uploads the character's mesh and sizes the per-frame buffers. The GPU must be idle (Device::wait_idle) when
     // replacing a character.
-    [[nodiscard]] core::Result<void> set_character(const Character& character);
+    [[nodiscard]] core::Result<void> set_character(const CharacterModel& model);
 
     void set_target(render::TextureRef target) noexcept { target_ = target; }
     void set_view(const CharacterView& view) noexcept { view_ = view; }

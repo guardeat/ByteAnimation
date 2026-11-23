@@ -1,7 +1,8 @@
 #pragma once
 
-// A character loaded from a glTF file: skeleton, clips and skin from bytee::anim_importer, plus the skinned mesh of
-// the first skin, read here with cgltf (ByteAnimation does not load meshes; that is the renderer's business).
+// A character model loaded from a glTF file: skeleton, clips and skin from bytee::anim_importer, plus the skinned mesh
+// of the first skin, read here with cgltf (ByteAnimation does not load meshes; that is the renderer's business). The
+// data only: Player animates it with an anim::Character.
 
 #include <bytee/anim/error.hpp>
 #include <bytee/anim/gltf.hpp>
@@ -25,7 +26,7 @@ struct SkinnedVertex {
 };
 static_assert(sizeof(SkinnedVertex) == 44);
 
-struct Character {
+struct CharacterModel {
     std::string name;
     anim::GltfAsset asset;
     std::vector<SkinnedVertex> vertices; // triangle list, indexed
@@ -33,6 +34,6 @@ struct Character {
 };
 
 // Loads `path`; the file needs at least one skin with a triangle mesh.
-[[nodiscard]] anim::Result<Character> load_character(const std::filesystem::path& path);
+[[nodiscard]] anim::Result<CharacterModel> load_character_model(const std::filesystem::path& path);
 
 } // namespace bytee::samples

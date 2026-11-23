@@ -1,4 +1,4 @@
-#include "character.hpp"
+#include "character_model.hpp"
 
 #include <cgltf.h>
 #include <memory>
@@ -13,7 +13,7 @@ struct DataDeleter {
 };
 
 // Appends the triangles of `primitive` (a primitive of a mesh skinned by the first skin).
-anim::Result<void> append_primitive(const cgltf_primitive& primitive, Character& character) {
+anim::Result<void> append_primitive(const cgltf_primitive& primitive, CharacterModel& model) {
     const cgltf_accessor* positions = nullptr;
     const cgltf_accessor* joints = nullptr;
     const cgltf_accessor* weights = nullptr;
@@ -34,7 +34,7 @@ anim::Result<void> append_primitive(const cgltf_primitive& primitive, Character&
                                                               "WEIGHTS_0");
     }
 
-    const auto base = static_cast<uint32_t>(character.vertices.size());
+    const auto base = static_cast<uint32_t>(model.vertices.size());
     for (std::size_t v = 0; v < positions->count; ++v) {
         SkinnedVertex vertex;
         std::array<float, 3> position{};
@@ -50,15 +50,15 @@ anim::Result<void> append_primitive(const cgltf_primitive& primitive, Character&
         const float scale = sum > 0.0f ? 1.0f / sum : 0.0f;
         vertex.weights = {weight[0] * scale, weight[1] * scale, weight[2] * scale, weight[3] * scale};
         vertex.joints = {joint[0], joint[1], joint[2], joint[3]};
-        character.vertices.push_back(vertex);
+        model.vertices.push_back(vertex);
     }
     if (primitive.indices != nullptr) {
         for (std::size_t i = 0; i < primitive.indices->count; ++i) {
-            character.indices.push_back(base + static_cast<uint32_t>(cgltf_accessor_read_index(primitive.indices, i)));
+            model.indices.push_back(base + static_cast<uint32_t>(cgltf_accessor_read_index(primitive.indices, i)));
         }
     } else {
         for (std::size_t i = 0; i < positions->count; ++i) {
-            character.indices.push_back(base + static_cast<uint32_t>(i));
+            model.indices.push_back(base + static_cast<uint32_t>(i));
         }
     }
     return {};
@@ -66,7 +66,7 @@ anim::Result<void> append_primitive(const cgltf_primitive& primitive, Character&
 
 } // namespace
 
-anim::Result<Character> load_character(const std::filesystem::path& path) {
+anim::Result<CharacterModel> load_character_model(const std::filesystem::path& path) {
     anim::Result<anim::GltfAsset> asset = anim::import_gltf(path);
     if (!asset) {
         return std::unexpected{std::move(asset.error())};
@@ -87,8 +87,8 @@ anim::Result<Character> load_character(const std::filesystem::path& path) {
         return anim::make_error(anim::ErrorCode::Io, "cannot read the buffers of '{}'", file);
     }
 
-    Character character;
-    character.name = path.stem().string();
+    CharacterModel model;
+    model.name = path.stem().string();
     for (std::size_t n = 0; n < data->nodes_count; ++n) {
         const cgltf_node& node = data->nodes[n];
         if (node.mesh == nullptr || node.skin != &data->skins[0]) {
@@ -99,23 +99,23 @@ anim::Result<Character> load_character(const std::filesystem::path& path) {
             if (primitive.type != cgltf_primitive_type_triangles) {
                 continue;
             }
-            if (anim::Result<void> appended = append_primitive(primitive, character); !appended) {
+            if (anim::Result<void> appended = append_primitive(primitive, model); !appended) {
                 return anim::make_error(appended.error().code, "'{}': {}", file, appended.error().message);
             }
         }
     }
-    if (character.indices.empty()) {
+    if (model.indices.empty()) {
         return anim::make_error(anim::ErrorCode::InvalidData, "'{}' has no skinned triangles", file);
     }
-    for (const SkinnedVertex& vertex : character.vertices) {
+    for (const SkinnedVertex& vertex : model.vertices) {
         for (const uint32_t joint : vertex.joints) {
             if (joint >= asset->skins[0].joints.size()) {
                 return anim::make_error(anim::ErrorCode::InvalidData, "'{}' has a joint index out of range", file);
             }
         }
     }
-    character.asset = *std::move(asset);
-    return character;
+    model.asset = *std::move(asset);
+    return model;
 }
 
 } // namespace bytee::samples

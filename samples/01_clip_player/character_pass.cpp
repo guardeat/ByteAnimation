@@ -75,9 +75,9 @@ core::Result<CharacterPass> create_character_pass(rhi::Device& device, rhi::Form
     return pass;
 }
 
-core::Result<void> CharacterPass::set_character(const Character& character) {
-    const std::span<const SkinnedVertex> vertices = character.vertices;
-    const std::span<const uint32_t> indices = character.indices;
+core::Result<void> CharacterPass::set_character(const CharacterModel& model) {
+    const std::span<const SkinnedVertex> vertices = model.vertices;
+    const std::span<const uint32_t> indices = model.indices;
     core::Result<rhi::Buffer> vertex_buffer =
         device_->create_buffer({.size = vertices.size_bytes(),
                                 .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::CopyDst,
@@ -95,8 +95,8 @@ core::Result<void> CharacterPass::set_character(const Character& character) {
     indices_ = std::move(*index_buffer);
     index_count_ = static_cast<uint32_t>(indices.size());
 
-    joint_capacity_ = static_cast<uint32_t>(character.asset.skins[0].joints.size());
-    line_capacity_ = 2 * static_cast<uint32_t>(character.asset.skeleton.joint_count());
+    joint_capacity_ = static_cast<uint32_t>(model.asset.skins[0].joints.size());
+    line_capacity_ = 2 * static_cast<uint32_t>(model.asset.skeleton.joint_count());
     for (FrameBuffers& frame : frames_) {
         core::Result<rhi::Buffer> joints =
             device_->create_buffer({.size = uint64_t{joint_capacity_} * sizeof(math::Mat4),
