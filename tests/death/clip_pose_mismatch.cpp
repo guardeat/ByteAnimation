@@ -1,6 +1,7 @@
 // Sampling a clip into a pose of another skeleton is a programmer error.
 
 #include <bytee/anim/clip.hpp>
+#include <bytee/anim/clip_builder.hpp>
 
 int main() {
     bytee::anim::SkeletonBuilder small;

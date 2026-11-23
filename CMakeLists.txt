@@ -37,16 +37,20 @@ bytee_anim_add_bytemath()
 # bytee::anim — the core library.
 add_library(bytee_anim STATIC
     src/archive.cpp
+    src/blend_space_weights.cpp
     src/character.cpp
     src/clip.cpp
     src/clip_annotations.cpp
     src/clip_builder.cpp
+    src/clip_clocks.cpp
+    src/compiler.cpp
     src/contacts.cpp
     src/error.cpp
     src/inertializer.cpp
     src/motion.cpp
     src/pose.cpp
     src/program.cpp
+    src/program_lanes.cpp
     src/skeleton.cpp
     src/validation.cpp
 )

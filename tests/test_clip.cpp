@@ -4,6 +4,7 @@
 #include "support/skeletons.hpp"
 
 #include <bytee/anim/clip.hpp>
+#include <bytee/anim/clip_builder.hpp>
 
 #include <doctest/doctest.h>
 

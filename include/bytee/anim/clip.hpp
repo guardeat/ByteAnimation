@@ -112,6 +112,3 @@ private:
 };
 
 } // namespace bytee::anim
-
-// ClipBuilder creates clips: including clip.hpp is enough to use it.
-#include <bytee/anim/clip_builder.hpp>

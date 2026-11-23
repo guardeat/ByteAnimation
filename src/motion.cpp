@@ -1,20 +1,31 @@
+#include "compiler.hpp"
+#include "motion_graph.hpp"
+
 #include <bytee/anim/motion.hpp>
 #include <bytee/anim/program.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <format>
+#include <memory>
 #include <utility>
+#include <vector>
 
 namespace bytee::anim {
 
 namespace {
 
-constexpr std::uint16_t k_none = 0xFFFF;
+[[nodiscard]] bool is_unit_interval(float value) noexcept {
+    return value >= 0.0f && value <= 1.0f; // false for NaN
+}
 
 } // namespace
 
 MotionBuilder::MotionBuilder(const Skeleton& skeleton)
-    : skeleton_(&skeleton) {}
+    : skeleton_(&skeleton)
+    , graph_(std::make_unique<detail::MotionGraph>()) {}
+
+MotionBuilder::~MotionBuilder() = default;
 
 void MotionBuilder::fail(Error error) {
     if (!error_) {
@@ -23,15 +34,11 @@ void MotionBuilder::fail(Error error) {
 }
 
 Param MotionBuilder::param(std::string name, float initial) {
-    if (std::ranges::find(param_names_, name) != param_names_.end()) {
+    if (std::ranges::find(graph_->params, name, &detail::ParamInfo::name) != graph_->params.end()) {
         fail(make_error(ErrorCode::InvalidArgument, "duplicate parameter '{}'", name).error());
-    } else if (param_names_.size() >= k_none) {
-        fail(make_error(ErrorCode::InvalidArgument, "too many parameters").error());
-        return {};
     }
-    param_names_.push_back(std::move(name));
-    param_defaults_.push_back(initial);
-    return Param{static_cast<std::uint16_t>(param_names_.size() - 1)};
+    graph_->params.push_back({.name = std::move(name), .initial = initial});
+    return Param{static_cast<std::uint32_t>(graph_->params.size() - 1)};
 }
 
 Mask MotionBuilder::subtree_mask(std::string_view joint, float weight) {
@@ -59,47 +66,44 @@ Mask MotionBuilder::mask(std::span<const float> weights) {
         fail(make_error(ErrorCode::InvalidArgument, "mask has {} weights, the skeleton {} joints", weights.size(),
                         skeleton_->joint_count())
                  .error());
-    } else if (std::ranges::any_of(weights, [](float w) { return !(w >= 0.0f && w <= 1.0f); })) {
+    } else if (!std::ranges::all_of(weights, is_unit_interval)) {
         fail(make_error(ErrorCode::InvalidArgument, "mask weights must be in [0, 1]").error());
     }
-    if (masks_.size() >= k_none) {
-        fail(make_error(ErrorCode::InvalidArgument, "too many masks").error());
-        return {};
+    detail::MaskWeights stored{.weights = std::vector<float>(skeleton_->joint_count(), 0.0f)};
+    std::copy_n(weights.begin(), std::min(weights.size(), stored.weights.size()), stored.weights.begin());
+    stored.largest = stored.weights.empty() ? 0.0f : std::ranges::max(stored.weights);
+    graph_->masks.push_back(std::move(stored));
+    return Mask{static_cast<std::uint32_t>(graph_->masks.size() - 1)};
+}
+
+void MotionBuilder::check_param(Param param, std::string_view where) {
+    if (!param.is_valid() || param.index() >= graph_->params.size()) {
+        fail(make_error(ErrorCode::InvalidArgument, "{} uses an unknown parameter", where).error());
     }
-    std::vector<float> stored(skeleton_->joint_count(), 0.0f);
-    std::copy_n(weights.begin(), std::min(weights.size(), stored.size()), stored.begin());
-    masks_.push_back(std::move(stored));
-    return Mask{static_cast<std::uint16_t>(masks_.size() - 1)};
 }
 
-Motion MotionBuilder::add(const detail::MotionNode& node) {
-    nodes_.push_back(node);
-    return Motion{this, static_cast<std::uint32_t>(nodes_.size() - 1)};
-}
-
-bool MotionBuilder::check_weight(const Weight& weight, std::string_view where) {
-    if (weight.param) {
-        if (weight.param->index >= param_names_.size()) {
-            fail(make_error(ErrorCode::InvalidArgument, "{} weight uses an unknown parameter", where).error());
-            return false;
-        }
-    } else if (!(weight.constant >= 0.0f && weight.constant <= 1.0f)) {
-        fail(make_error(ErrorCode::InvalidArgument, "{} weight {} is outside [0, 1]", where, weight.constant).error());
-        return false;
+void MotionBuilder::check_weight(const Weight& weight, std::string_view where) {
+    if (const std::optional<Param> param = weight.param()) {
+        check_param(*param, std::format("{} weight", where));
+    } else if (!is_unit_interval(weight.constant())) {
+        fail(
+            make_error(ErrorCode::InvalidArgument, "{} weight {} is outside [0, 1]", where, weight.constant()).error());
     }
-    return true;
 }
 
-bool MotionBuilder::check_mask(std::optional<Mask> mask, std::string_view where) {
-    if (mask && mask->index >= masks_.size()) {
+void MotionBuilder::check_mask(std::optional<Mask> mask, std::string_view where) {
+    if (mask && (!mask->is_valid() || mask->index() >= graph_->masks.size())) {
         fail(make_error(ErrorCode::InvalidArgument, "{} uses an unknown mask", where).error());
-        return false;
     }
-    return true;
+}
+
+Motion MotionBuilder::added() {
+    return Motion{this, static_cast<std::uint32_t>(graph_->nodes.size() - 1)};
 }
 
 Motion MotionBuilder::rest() {
-    return add({.kind = detail::MotionKind::Rest});
+    graph_->nodes.emplace_back(detail::RestNode{});
+    return added();
 }
 
 Motion MotionBuilder::clip(const Clip& clip, ClipOptions options) {
@@ -108,20 +112,16 @@ Motion MotionBuilder::clip(const Clip& clip, ClipOptions options) {
     } else if (!std::isfinite(options.speed) || !std::isfinite(options.start_time)) {
         fail(make_error(ErrorCode::InvalidArgument, "clip '{}' has invalid options", clip.name()).error());
     }
-    const auto index = static_cast<std::uint32_t>(clips_.size());
-    clips_.push_back(&clip);
-    return add({.kind = detail::MotionKind::Clip, .clip = index, .clip_options = options});
+    graph_->nodes.emplace_back(detail::ClipNode{.clip = &clip, .options = options});
+    return added();
 }
 
 Motion MotionBuilder::blend(Motion a, Motion b, Weight weight, std::optional<Mask> mask) {
     BYTEE_ANIM_ASSERT(owns(a) && owns(b), "blend: motions of another builder");
-    static_cast<void>(check_weight(weight, "blend"));
-    static_cast<void>(check_mask(mask, "blend"));
-    return add({.kind = detail::MotionKind::Blend,
-                .inputs = {a.node_, b.node_},
-                .weight = weight.param ? 0.0f : weight.constant,
-                .weight_param = weight.param ? weight.param->index : k_none,
-                .mask = mask ? mask->index : k_none});
+    check_weight(weight, "blend");
+    check_mask(mask, "blend");
+    graph_->nodes.emplace_back(detail::BlendNode{.a = a.node_, .b = b.node_, .weight = weight, .mask = mask});
+    return added();
 }
 
 Motion MotionBuilder::additive(Motion base, Motion layer, Weight weight, std::optional<Mask> mask) {
@@ -130,73 +130,55 @@ Motion MotionBuilder::additive(Motion base, Motion layer, Weight weight, std::op
 
 Motion MotionBuilder::additive(Motion base, Motion layer, Motion reference, Weight weight, std::optional<Mask> mask) {
     BYTEE_ANIM_ASSERT(owns(base) && owns(layer) && owns(reference), "additive: motions of another builder");
-    static_cast<void>(check_weight(weight, "additive"));
-    static_cast<void>(check_mask(mask, "additive"));
-    return add({.kind = detail::MotionKind::Additive,
-                .inputs = {base.node_, layer.node_, reference.node_},
-                .weight = weight.param ? 0.0f : weight.constant,
-                .weight_param = weight.param ? weight.param->index : k_none,
-                .mask = mask ? mask->index : k_none});
+    check_weight(weight, "additive");
+    check_mask(mask, "additive");
+    graph_->nodes.emplace_back(detail::AdditiveNode{
+        .base = base.node_, .layer = layer.node_, .reference = reference.node_, .weight = weight, .mask = mask});
+    return added();
 }
 
 Motion MotionBuilder::blend_space(Param param, std::span<const BlendSample> samples, BlendSpaceOptions options) {
-    std::vector<math::Vec2> positions;
-    std::vector<Motion> motions;
+    std::vector<BlendSample2D> on_a_line;
     for (const BlendSample& sample : samples) {
-        positions.push_back({sample.position, 0.0f});
-        motions.push_back(sample.motion);
+        on_a_line.push_back({.position = {sample.position, 0.0f}, .motion = sample.motion});
     }
-    return add_blend_space(param, std::nullopt, positions, motions, options);
+    return add_blend_space(param, std::nullopt, on_a_line, options);
 }
 
 Motion MotionBuilder::blend_space(Param x, Param y, std::span<const BlendSample2D> samples, BlendSpaceOptions options) {
-    std::vector<math::Vec2> positions;
-    std::vector<Motion> motions;
-    for (const BlendSample2D& sample : samples) {
-        positions.push_back(sample.position);
-        motions.push_back(sample.motion);
-    }
-    return add_blend_space(x, y, positions, motions, options);
+    return add_blend_space(x, y, samples, options);
 }
 
-Motion MotionBuilder::add_blend_space(Param x, std::optional<Param> y, std::span<const math::Vec2> positions,
-                                      std::span<const Motion> motions, BlendSpaceOptions options) {
-    detail::MotionNode node{.kind = detail::MotionKind::BlendSpace,
-                            .blend_space = static_cast<std::uint32_t>(blend_spaces_.size())};
-    for (const Motion motion : motions) {
-        BYTEE_ANIM_ASSERT(owns(motion), "blend_space: motions of another builder");
-        node.inputs.push_back(motion.node_);
-    }
-    if (positions.empty()) {
+Motion MotionBuilder::add_blend_space(Param x, std::optional<Param> y, std::span<const BlendSample2D> samples,
+                                      BlendSpaceOptions options) {
+    if (samples.empty()) {
         fail(make_error(ErrorCode::InvalidArgument, "blend space without samples").error());
-        node.inputs.push_back(node_of(rest())); // keeps the node evaluable; compile() reports the error
-        blend_spaces_.push_back({.param_x = x.index, .positions = {math::Vec2{}}});
-        return add(node);
-    }
-    if (positions.size() > k_max_blend_samples) {
-        fail(make_error(ErrorCode::InvalidArgument, "blend space with {} samples, more than {}", positions.size(),
+    } else if (samples.size() > k_max_blend_samples) {
+        fail(make_error(ErrorCode::InvalidArgument, "blend space with {} samples, more than {}", samples.size(),
                         k_max_blend_samples)
                  .error());
     }
-    if (x.index >= param_names_.size() || (y && y->index >= param_names_.size())) {
-        fail(make_error(ErrorCode::InvalidArgument, "blend space uses an unknown parameter").error());
+    check_param(x, "blend space");
+    if (y) {
+        check_param(*y, "blend space");
     }
-    for (std::size_t i = 0; i < positions.size(); ++i) {
-        if (!std::isfinite(positions[i].x) || !std::isfinite(positions[i].y)) {
+    detail::BlendSpaceNode node{.x = x, .y = y, .sync = options.sync};
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        const math::Vec2 position = samples[i].position;
+        BYTEE_ANIM_ASSERT(owns(samples[i].motion), "blend_space: motions of another builder");
+        if (!std::isfinite(position.x) || !std::isfinite(position.y)) {
             fail(make_error(ErrorCode::InvalidArgument, "blend space sample {} has an invalid position", i).error());
         }
         for (std::size_t j = 0; j < i; ++j) {
-            if (positions[i] == positions[j]) {
+            if (position == samples[j].position) {
                 fail(make_error(ErrorCode::InvalidArgument, "blend space samples {} and {} share a position", j, i)
                          .error());
             }
         }
+        node.samples.push_back({.position = position, .motion = samples[i].motion.node_});
     }
-    blend_spaces_.push_back({.param_x = x.index,
-                             .param_y = y ? y->index : k_none,
-                             .positions = {positions.begin(), positions.end()},
-                             .sync = options.sync});
-    return add(node);
+    graph_->nodes.emplace_back(std::move(node));
+    return added();
 }
 
 Result<Program> MotionBuilder::compile(Motion output) const {
@@ -206,102 +188,8 @@ Result<Program> MotionBuilder::compile(Motion output) const {
     if (!owns(output)) {
         return make_error(ErrorCode::InvalidArgument, "compile: the motion belongs to another builder");
     }
-
-    Program program;
-    program.skeleton_ = skeleton_;
-    program.masks_ = masks_;
-    program.param_names_ = param_names_;
-    program.param_defaults_ = param_defaults_;
-
-    // Post-order emission with an explicit stack (deep motions must not overflow the call stack). Every node is
-    // emitted once per use; nodes only refer to earlier nodes, so the graph has no cycles. A blend space emits
-    // BlendSpaceBegin (computes its weights) before its samples and a SkipIfZero before each sample, which jumps
-    // over the sample's code when its weight is zero.
-    constexpr std::size_t k_no_skip = static_cast<std::size_t>(-1);
-    struct Frame {
-        std::uint32_t node;
-        std::size_t next_input = 0;
-        std::size_t pending_skip = k_no_skip; // SkipIfZero waiting for the end of the current input
-        bool begun = false;
-        std::uint32_t space = 0; // blend spaces: this use's entry in program.blend_spaces_
-    };
-    std::vector<Frame> frames{{.node = node_of(output)}};
-    std::size_t depth = 0;
-    while (!frames.empty()) {
-        const std::size_t f = frames.size() - 1;
-        const detail::MotionNode& node = nodes_[frames[f].node];
-        const bool is_space = node.kind == detail::MotionKind::BlendSpace;
-        if (is_space && !frames[f].begun) {
-            // Each use of a blend space gets its own entry (weights, sync state).
-            frames[f].begun = true;
-            frames[f].space = static_cast<std::uint32_t>(program.blend_spaces_.size());
-            program.blend_spaces_.push_back(blend_spaces_[node.blend_space]);
-            program.blend_spaces_.back().sample_clip_slots.assign(node.inputs.size(), 0xFFFFFFFFu);
-            program.code_.push_back({.op = detail::OpCode::BlendSpaceBegin, .slot = frames[f].space});
-        }
-        if (frames[f].pending_skip != k_no_skip) { // the previous input is complete: jump here when skipped
-            program.code_[frames[f].pending_skip].jump = static_cast<std::uint32_t>(program.code_.size());
-            frames[f].pending_skip = k_no_skip;
-        }
-        if (frames[f].next_input < node.inputs.size()) {
-            const std::size_t input = frames[f].next_input++;
-            if (is_space) {
-                frames[f].pending_skip = program.code_.size();
-                program.code_.push_back({.op = detail::OpCode::SkipIfZero,
-                                         .slot = frames[f].space,
-                                         .sample = static_cast<std::uint32_t>(input)});
-            }
-            frames.push_back({.node = node.inputs[input]});
-            continue;
-        }
-        const std::uint32_t space = frames[f].space;
-        frames.pop_back();
-
-        detail::Instruction instruction{.mask = node.mask, .weight_param = node.weight_param, .weight = node.weight};
-        switch (node.kind) {
-        case detail::MotionKind::Rest:
-            instruction.op = detail::OpCode::Rest;
-            ++depth;
-            break;
-        case detail::MotionKind::Clip:
-            instruction.op = detail::OpCode::Clip;
-            instruction.slot = static_cast<std::uint32_t>(program.clip_slots_.size());
-            program.clip_slots_.push_back({clips_[node.clip], node.clip_options});
-            // A direct sample of a synced blend space: the space drives this clip's time.
-            if (!frames.empty() && nodes_[frames.back().node].kind == detail::MotionKind::BlendSpace) {
-                detail::BlendSpaceDesc& parent = program.blend_spaces_[frames.back().space];
-                if (parent.sync) {
-                    parent.sample_clip_slots[frames.back().next_input - 1] = instruction.slot;
-                    program.clip_slots_.back().synced = true;
-                }
-            }
-            ++depth;
-            break;
-        case detail::MotionKind::Blend:
-            instruction.op = detail::OpCode::Blend;
-            --depth;
-            break;
-        case detail::MotionKind::Additive:
-            instruction.op = detail::OpCode::Additive;
-            depth -= 2;
-            break;
-        case detail::MotionKind::BlendSpace:
-            instruction.op = detail::OpCode::BlendSpace;
-            instruction.slot = space;
-            depth -= node.inputs.size() - 1;
-            break;
-        }
-        program.stack_depth_ = std::max(program.stack_depth_, depth);
-        program.code_.push_back(instruction);
-    }
-
-    std::size_t weight_offset = 0;
-    for (const detail::BlendSpaceDesc& entry : program.blend_spaces_) {
-        program.blend_space_offsets_.push_back(static_cast<std::uint32_t>(weight_offset));
-        weight_offset += entry.positions.size();
-    }
-    program.blend_space_weight_count_ = weight_offset;
-    return program;
+    return Program{
+        std::make_unique<const detail::ProgramData>(detail::compile_motion(*skeleton_, *graph_, output.node_))};
 }
 
 Motion blend(Motion a, Motion b, Weight weight, std::optional<Mask> mask) {

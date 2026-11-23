@@ -60,8 +60,8 @@ enum class CharacterEventKind : std::uint8_t {
 
 struct CharacterEvent {
     CharacterEventKind kind = CharacterEventKind::Clip;
-    std::string_view name;          // Clip: the event's name (points into the clip)
-    JointIndex joint = k_no_parent; // ContactBegin / ContactEnd: the joint
+    std::string_view name;           // Clip: the event's name (points into the clip)
+    std::optional<JointIndex> joint; // ContactBegin / ContactEnd: the joint
     const Clip* clip = nullptr;
     float weight = 0.0f; // how much the clip contributed when it happened
 };
@@ -75,21 +75,27 @@ class Character {
 public:
     using LayerId = std::size_t;
 
+    // Events reported per update at most (the buffer is allocated once).
+    static constexpr std::size_t k_max_events = 64;
+
 private:
     struct Layer {
         std::string name;
-        const Program* program = nullptr;
-        std::unique_ptr<ProgramState> state;
+        std::unique_ptr<ProgramState> state; // stable address: layer_state() hands out references
         LayerOptions options;
+    };
+
+    // A program compiled for a clip played directly, kept for the next play() of the same clip.
+    struct ClipProgram {
+        const Clip* clip = nullptr;
+        std::unique_ptr<Program> program; // stable address: the playing state points to it
     };
 
     const Skeleton* skeleton_;
     CharacterOptions options_;
     std::optional<JointIndex> root_joint_;
-    const Program* program_ = nullptr;
-    std::unique_ptr<ProgramState> state_;
-    std::vector<std::unique_ptr<Program>> clip_programs_; // programs compiled for clips played directly
-    std::vector<const Clip*> clip_program_sources_;
+    std::optional<ProgramState> state_; // the base motion; none before the first play()
+    std::vector<ClipProgram> clip_programs_;
     std::vector<Layer> layers_;
     Inertializer inertia_;
     Pose pose_;
@@ -138,18 +144,23 @@ public:
     void update(float seconds) noexcept;
 
     [[nodiscard]] const Pose& pose() const noexcept { return pose_; }
-    // Events crossed during the last update (cleared by the next one; at most 64 per update).
+    // Events crossed during the last update (cleared by the next one; at most k_max_events per update).
     [[nodiscard]] std::span<const CharacterEvent> events() const noexcept { return events_; }
     [[nodiscard]] const RootMotion& root_motion() const noexcept { return root_motion_; }
     [[nodiscard]] bool is_fading() const noexcept { return inertia_.is_active(); }
 
     // The playing program's state (advanced control: clip times, sync phases); null before the first play().
-    [[nodiscard]] ProgramState* state() noexcept { return state_.get(); }
-    [[nodiscard]] const ProgramState* state() const noexcept { return state_.get(); }
-    [[nodiscard]] const Program* program() const noexcept { return program_; }
+    [[nodiscard]] ProgramState* state() noexcept { return state_ ? &*state_ : nullptr; }
+    [[nodiscard]] const ProgramState* state() const noexcept { return state_ ? &*state_ : nullptr; }
+    [[nodiscard]] const Program* program() const noexcept { return state_ ? &state_->program() : nullptr; }
 
 private:
-    void collect_events();
+    void update_base(float clip_seconds) noexcept;
+    void update_layers(float clip_seconds) noexcept;
+    void extract_root_motion() noexcept;
+    void collect_events() noexcept;
+    void collect_clip_events(std::size_t slot, float weight) noexcept;
+    void report(const CharacterEvent& event) noexcept;
 };
 
 } // namespace bytee::anim

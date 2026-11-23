@@ -3,6 +3,7 @@
 #include "support/print.hpp"
 #include "support/skeletons.hpp"
 
+#include <bytee/anim/clip_builder.hpp>
 #include <bytee/anim/character.hpp>
 
 #include <doctest/doctest.h>
@@ -47,6 +48,7 @@ TEST_CASE("A character shows the rest pose until it plays something") {
         CHECK(math::approx_equal(character.pose().local(i), skeleton.rest_pose()[i]));
     }
     CHECK(character.state() == nullptr);
+    CHECK(character.program() == nullptr);
     CHECK(character.events().empty());
 }
 

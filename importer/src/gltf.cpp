@@ -1,3 +1,4 @@
+#include <bytee/anim/clip_builder.hpp>
 #include <bytee/anim/contacts.hpp>
 #include <bytee/anim/gltf.hpp>
 
