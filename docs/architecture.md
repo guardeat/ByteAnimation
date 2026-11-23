@@ -25,24 +25,36 @@ bytee::anim_importer   glTF → skeleton, skins, clips (cgltf, private)         
 samples/               ByteRender samples (01_clip_player)                                (step 5)
 ```
 ```
-include/bytee/anim/
-  anim.hpp           umbrella header
-  config.hpp         BYTEE_ANIM_ASSERT and build switches
-  error.hpp          ErrorCode, Error, Result<T>, make_error
-  skeleton.hpp       Skeleton (immutable joint hierarchy), SkeletonBuilder, JointIndex
-  pose.hpp           Pose (local transforms + stiffness, SoA), local → model, blend_poses, add_pose_delta
-  motion.hpp         MotionBuilder, Motion, Param, Mask, Weight, blend / additive
-  program.hpp        Program (compiled motion), ProgramState (per character)
-  inertializer.hpp   Inertializer: instant switches with decaying offsets
-  character.hpp      Character: play, layers, events, root motion
-  clip.hpp           Clip (keyframe channels, contacts, sync markers, phase), ClipBuilder, sampling
-  contacts.hpp       find_feet, detect_contacts, annotate_contacts
-  archive.hpp        runtime file format: save / load skeletons and clips, file helpers
+include/bytee/anim/          public API (one concept per header)
+  anim.hpp              umbrella header
+  config.hpp            BYTEE_ANIM_ASSERT and build switches
+  error.hpp             ErrorCode, Error, Result<T>, make_error
+  ids.hpp               strong ids: Param, Mask (Id<IdKind>; default-constructed = invalid)
+  skeleton.hpp          Skeleton (immutable joint hierarchy), SkeletonBuilder, JointIndex
+  pose.hpp              Pose (local transforms + stiffness, SoA), local → model, blend_poses, add_pose_delta
+  key.hpp               Key<T>, TranslationKey / RotationKey / ScaleKey / StiffnessKey, Interpolation
+  clip.hpp              Clip (keyframe channels, sampling, annotations, phase)
+  clip_annotations.hpp  Contact, ClipEvent, ClipAnnotations (a clip's contacts, sync markers, events)
+  clip_builder.hpp      ClipBuilder, KeySpan
+  contacts.hpp          find_feet, detect_contacts, annotate_contacts
+  motion.hpp            MotionBuilder, Motion, Weight, ClipOptions, BlendSample(2D), blend / additive
+  program.hpp           Program (compiled motion, move-only), ProgramState (per character), JointDelta
+  inertializer.hpp      Inertializer: instant switches with decaying offsets
+  character.hpp         Character: play, layers, events, root motion
+  archive.hpp           runtime file format: save / load skeletons and clips, file helpers
+  detail/               internal types public classes need by value (clip channels, clip clocks, slot ranges)
 importer/
   include/bytee/anim/gltf.hpp   import_gltf → GltfAsset { skeleton, skins, clips }
-src/                 implementations
-tests/               doctest unit tests and death tests
-benchmarks/          micro-benchmarks
+src/                    implementations, plus private headers:
+  validation.hpp        every data rule for clips and skeletons (ClipBuilder, Clip annotations, the archive)
+  binary_io.hpp         bounds-checked little-endian reader / writer for the archive
+  motion_graph.hpp      MotionBuilder's typed nodes (std::variant), parameter and mask records
+  compiler.hpp          motion graph → ProgramData
+  program_data.hpp      a Program's instructions and tables
+  program_interpreter.hpp + program_lanes.hpp   the one instruction loop and its lanes
+  blend_space_weights.hpp                        gradient band weights
+tests/                  doctest unit tests and death tests
+benchmarks/             micro-benchmarks
 ```
 
 ## 3. Core concepts
@@ -64,7 +76,8 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   - Joints are sorted **parents first** (depth-first, siblings in insertion order). `parent(i) < i` for every
     non-root joint, so local → model is one forward pass.
   - Several roots are allowed (props, IK targets that live outside the main hierarchy).
-- `JointIndex` is `std::uint16_t`; `k_no_parent` (0xFFFF) marks roots; `k_max_joints` = 65535.
+- `JointIndex` is `std::uint16_t`; `k_no_parent` (0xFFFF) marks roots; `k_max_joints` = 65535. `k_no_parent` is a
+  reserved index rather than `std::optional`, because `parents()` is read once per joint in local → model.
 - Storage (SoA): parents, names, rest pose (local transforms), plus a name index sorted by name for
   allocation-free `find_joint(std::string_view)`.
 - Queries: `joint_count()`, `parent(i)`, `name(i)`, `find_joint(name)` → `std::optional<JointIndex>`, `rest_pose()`,
@@ -91,26 +104,32 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
 - Built with a `ClipBuilder{skeleton, name}` from keyframe tracks by joint name; `build()` returns `Result<Clip>`.
   The clip is bound to that skeleton's joint order (retargeting comes later).
   - Tracks: `translation`, `rotation`, `scale`, `stiffness` (`Key<T> { time, value }`), each `Interpolation::Linear`
-    (rotations: `nlerp`, shortest path) or `Interpolation::Step`.
+    (rotations: `nlerp`, shortest path) or `Interpolation::Step`. Each track method takes a `KeySpan<T>`: a braced
+    list (`{{0.0f, q}}`) or any contiguous range of keys (vector, array, span).
   - Duration: explicit (`duration(seconds)`, must cover every key) or the time of the last key.
   - Errors (`InvalidData`): unknown joints, duplicate tracks, empty tracks, negative / non-increasing key times,
     keys after the duration, non-finite values, zero quaternions, stiffness outside [0, 1]. A negative duration is
     `InvalidArgument`. Rotations are normalized.
-- Storage: per channel type, one contiguous array of times and one of values for all joints, indexed by per-joint
-  offsets. **Every joint has every channel**: a channel without keys stores one key with the rest value (stiffness:
+- Storage: per channel, structure-of-arrays (`detail::Channel`: per-joint offsets, times, values, interpolation) —
+  the only parallel arrays in clips, because sampling walks them every frame. **Every joint has every channel**: a channel without keys stores one key with the rest value (stiffness:
   `k_default_stiffness`), so `sample()` writes a complete pose in one uniform loop.
 - `sample(time, pose, wrap)`: `Wrap::Loop` maps any time into [0, duration), `Wrap::Clamp` into [0, duration].
   Before the first key a channel holds the first value, after the last key the last value (also when looping —
-  looping clips repeat their first key at the end, as glTF exports do). Keys are found by binary search; no
-  allocation.
+  looping clips repeat their first key at the end, as glTF exports do). Keys are found by a branchless binary
+  search, one channel at a time; no allocation.
+- A clip's annotations (`ClipAnnotations { contacts, sync_markers, events }`) are separate from its keys:
+  `annotations()`, `with_annotations(...)` (a validated, sorted copy); `with_contacts` / `with_events` replace one
+  part and keep the rest.
 - Contacts and sync markers: see §8.
 - Later: cubic-spline keys (glTF `CUBICSPLINE`), compression (quantized rotations, shared constant channels),
   sampling cursors for sequential playback, event / root-motion tracks.
 
 ## 6b. Runtime format and import
 - **Runtime format** (core, `archive.hpp`): `save(skeleton)` / `save(clip)` → bytes; `load_skeleton(bytes)`,
-  `load_clip(bytes, skeleton)`; `read_file` / `write_file`. Little-endian, magic + version (`k_archive_version` = 2:
-  clip contacts and sync markers; version 1 clips still load, without them).
+  `load_clip(bytes, skeleton)`; `read_file` / `write_file`. Little-endian, magic + version (`k_archive_version` = 3;
+  version 2 added contacts and sync markers, version 3 events; older clips still load, without them). Keys are
+  validated by the same rules as `ClipBuilder` (`src/validation.hpp`), so errors name the channel, key and joint
+  (`corrupt clip data: rotation key 3 of joint 'arm' is a zero quaternion`).
   Loading treats the bytes as untrusted: sizes are checked before allocating, every invariant `sample()` relies on is
   validated (offsets, key order, finite values, ranges), skeletons are rebuilt through `SkeletonBuilder`, and the
   skeleton fingerprint must match. Corrupt data is `InvalidData`, never undefined behavior.
@@ -147,8 +166,12 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   - A `Motion` is a handle (builder + node index); mixing motions of two builders asserts. The builder records the
     first mistake (unknown mask joint, foreign clip, duplicate parameter, weight outside [0, 1]) and `compile()`
     returns it as `InvalidArgument`.
-- **Compile** → `Program`: post-order instructions over a pose stack (`Rest`, `Clip`, `Blend`, `Additive`,
-  `BlendSpaceBegin` / `SkipIfZero` / `BlendSpace`), clip
+- **Compile** → `Program`: `MotionBuilder` records a motion graph of typed nodes (rest, clip, blend, additive,
+  blend space — a `std::variant`) and a separate compiler (`src/compiler.cpp`) emits typed post-order instructions
+  (`RestOp`, `ClipOp`, `BlendOp`, `AdditiveOp`, `BlendSpaceBeginOp`, `SkipIfZeroOp`, `BlendSpaceOp`) over a stack,
+  plus records for clip slots, blend spaces (samples with a position and, when synced, their clip slot), masks
+  (weights and largest weight) and parameters (`{name, initial}`). All of it lives in private headers behind the
+  move-only `Program`. Clip
   slots (one per clip node use), masks, parameter names and defaults, and the maximum stack depth. Compilation is
   iterative (deep motions cannot overflow the call stack). Immutable; shared by any number of characters. The
   skeleton and clips must outlive it.
@@ -156,7 +179,11 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
     `SkipIfZero` that jumps over it when its weight is zero (its stack entry is reserved but not written). A 2D space
     with 9 samples therefore samples only the 2–4 clips that matter. Clip times still advance for every clip, so a
     skipped clip stays in step when it comes back.
-- **Run** with a `ProgramState{program}` per character: clip times and parameter values, plus `stack_depth` poses
+- **One interpreter** runs the instructions with a *lane* that gives them meaning: poses (`evaluate`), one joint's
+  movement (`joint_delta`) and clip slot weights (`clip_weights`). A new node type is one instruction plus one
+  function per lane. A blend space blends its first two weighted samples straight into the result (no pose copy).
+- **Run** with a `ProgramState{program}` per character (parameters, `detail::ClipClocks` for clip times, advances
+  and synced cycles, one preallocated stack per lane): clip times and parameter values, plus `stack_depth` poses
   allocated once. `set(param | name, value)`, `update(seconds)` advances every clip by its speed and wraps it,
   `evaluate(pose)` runs the instructions without allocating, `set_clip_time`, `reset`, `blend_space_weights`
   (for tools: the current weights of a blend space).
@@ -184,7 +211,7 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   Translation, rotation (rotation vector, `output = exp(offset) * target`), scale and stiffness (clamped to [0, 1]).
 - `update`: decays every offset exactly (`x(t) = (x0 + (v0 + y x0) t) e^(-y t)`, `y = 2 ln 2 / halflife`, so any
   frame rate gives the same curve), except right after a transition, then adds it to the pose and records the output
-  (two pose buffers, swapped; no allocation).
+  (two pose buffers, swapped; no allocation). Per joint, one record of channel offsets and velocities.
 - No crossfade: the old motion is never evaluated after the switch. A transition during a transition starts from the
   actual output, so it is seamless. `reset()` after teleports; `is_active()`.
 - The Character API (step 10) uses it for `play()`.
@@ -221,7 +248,8 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   (`blend_poses`) or added relative to the rest pose (`add_pose_delta`); `set_layer_weight`, `layer_state`.
 - `update(seconds)`: clocks (scaled by `set_playback_rate`; fades run in real time), pose, layers, root motion
   extraction, fade, events. No allocation (`play` / `add_layer` may allocate).
-- **Events** (`events()`, at most 64 per update): clip events (`ClipEvent { name, time }`, authored with
+- **Events** (`events()`, at most `Character::k_max_events` = 64 per update; `CharacterEvent::joint` is set for
+  contact events): clip events (`ClipEvent { name, time }`, authored with
   `ClipBuilder::event`, archive v3) and contact begin / end crossed during the update, forwards, backwards and over
   loop seams. They come from clips whose effective weight (`ProgramState::clip_weights`: blends split, masked blends
   and additive layers keep the base) exceeds the threshold, or from the heaviest clip when none does — no double
@@ -284,5 +312,8 @@ with a weight. The solver (two-bone, FABRIK / CCD, later whole-body) is chosen p
   `--frames N` exits after N frames and also switches model and clip on the way (automated runs).
 - `01_clip_player [model.glb] --screenshot out.ppm [--time t]`: no window; renders one frame offscreen and writes
   it (visual checks in automated runs).
+- Layout: `main.cpp` (setup and the loop), `options` (command line, model discovery), `player` (an
+  `anim::Character` plus what the scene and UI need), `player_ui`, `orbit_camera`, `screenshot`, `gpu` (instance and
+  device), `character_model` (glTF mesh loading), `character_pass` (rendering).
 - Meshes are read by the sample with cgltf (ByteAnimation does not load meshes). Textures are not decoded yet: a
   clay material with faceted normals from screen-space derivatives (works for meshes without normals, like the Fox).

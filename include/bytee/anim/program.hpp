@@ -38,8 +38,6 @@ private:
     std::unique_ptr<const detail::ProgramData> data_;
 
 public:
-    // MotionBuilder::compile creates programs.
-    explicit Program(std::unique_ptr<const detail::ProgramData> data) noexcept;
     Program(Program&&) noexcept;
     Program& operator=(Program&&) noexcept;
     ~Program();
@@ -59,7 +57,11 @@ public:
     // Poses a state keeps for evaluation (the deepest nesting of the motion).
     [[nodiscard]] std::size_t stack_depth() const noexcept;
 
-    // The compiled instructions and tables (internal, for ProgramState).
+private:
+    // MotionBuilder::compile creates programs; ProgramState runs their instructions and tables.
+    friend class MotionBuilder;
+    friend class ProgramState;
+    explicit Program(std::unique_ptr<const detail::ProgramData> data) noexcept;
     [[nodiscard]] const detail::ProgramData& data() const noexcept { return *data_; }
 };
 

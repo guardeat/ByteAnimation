@@ -138,8 +138,8 @@ std::pair<const anim::Clip*, float> Player::dominant_clip() const noexcept {
 
 void Player::update_event_log() {
     for (const anim::CharacterEvent& event : animator_.events()) {
-        if (event.kind == anim::CharacterEventKind::ContactBegin) {
-            event_log_.push_back(std::format("{:7.2f} s  {} lands", clock_, model_.asset.skeleton.name(event.joint)));
+        if (event.kind == anim::CharacterEventKind::ContactBegin && event.joint) {
+            event_log_.push_back(std::format("{:7.2f} s  {} lands", clock_, model_.asset.skeleton.name(*event.joint)));
         } else if (event.kind == anim::CharacterEventKind::Clip) {
             event_log_.push_back(std::format("{:7.2f} s  event '{}'", clock_, event.name));
         }

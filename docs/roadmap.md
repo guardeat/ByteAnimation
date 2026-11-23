@@ -38,6 +38,13 @@ samples run (zero noise) → one commit.
   clip events (archive v3) and contact events, root motion; `ProgramState::clip_weights` / `joint_delta`. Sample
   runs on a Character with an event log. (State rules moved to later.)
 
+## Refactor (between steps 10 and 11)
+- [x] Code organization rules and glossary (`CLAUDE.md`); clips split into keys / annotations / builder with one
+  validation module and private binary I/O (sampling ~20% faster); motions as a typed graph with a separate compiler;
+  one program interpreter with lanes; `ProgramState` split (clip clocks, blend space weights); strong ids; internals
+  out of public headers; sample split by responsibility. Behaviour unchanged: renders byte-identical, file format
+  byte-identical.
+
 ## Phase 4 — Goals
 - [ ] **Step 11 — Goals.** Two-bone IK, look-at, foot placement on ground queries.
 

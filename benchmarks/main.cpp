@@ -2,8 +2,8 @@
 //   bytee_anim_benchmarks [--quick]   (--quick: 1k characters instead of 10k, for automated runs)
 // Build with the release preset for meaningful numbers. Each benchmark runs 5 times; the best run is printed.
 
-#include <bytee/anim/clip_builder.hpp>
 #include <bytee/anim/anim.hpp>
+#include <bytee/anim/clip_builder.hpp>
 
 #include <algorithm>
 #include <chrono>

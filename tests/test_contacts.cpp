@@ -3,8 +3,8 @@
 #include "support/print.hpp"
 #include "support/skeletons.hpp"
 
-#include <bytee/anim/clip_builder.hpp>
 #include <bytee/anim/archive.hpp>
+#include <bytee/anim/clip_builder.hpp>
 #include <bytee/anim/contacts.hpp>
 
 #include <doctest/doctest.h>
