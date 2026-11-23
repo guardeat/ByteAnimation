@@ -55,19 +55,15 @@ std::vector<JointIndex> find_feet(const Skeleton& skeleton, const Clip& clip) {
             top = std::max(top, height);
         }
     }
-    // Subtree sizes (children come after parents: accumulate backwards).
-    std::vector<std::size_t> subtree(count, 1);
-    for (std::size_t j = count; j-- > 1;) {
-        const JointIndex parent = skeleton.parent(static_cast<JointIndex>(j));
-        if (parent != k_no_parent) {
-            subtree[parent] += subtree[j];
-        }
-    }
+    // Joints in each subtree (subtrees are contiguous ranges).
+    const auto subtree_size = [&](std::size_t joint) {
+        return skeleton.subtree_end(static_cast<JointIndex>(joint)) - joint;
+    };
     const std::size_t largest_foot = std::max<std::size_t>(3, count / 10);
     std::vector<bool> candidate(count, false);
     float ground = std::numeric_limits<float>::max();
     for (std::size_t j = 0; j < count; ++j) {
-        if (skeleton.parent(static_cast<JointIndex>(j)) != k_no_parent && subtree[j] <= largest_foot) {
+        if (skeleton.parent(static_cast<JointIndex>(j)) != k_no_parent && subtree_size(j) <= largest_foot) {
             ground = std::min(ground, lowest[j]);
         }
     }
@@ -76,7 +72,7 @@ std::vector<JointIndex> find_feet(const Skeleton& skeleton, const Clip& clip) {
     for (std::size_t j = 0; j < count; ++j) {
         const auto joint = static_cast<JointIndex>(j);
         const JointIndex parent = skeleton.parent(joint);
-        if (parent == k_no_parent || subtree[j] > largest_foot || lowest[j] - ground > 0.15f * height) {
+        if (parent == k_no_parent || subtree_size(j) > largest_foot || lowest[j] - ground > 0.15f * height) {
             continue;
         }
         candidate[j] = true;

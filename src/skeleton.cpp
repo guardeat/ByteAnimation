@@ -13,7 +13,8 @@ Skeleton::Skeleton(std::vector<JointIndex> parents, std::vector<std::string> nam
     : parents_(std::move(parents))
     , names_(std::move(names))
     , rest_pose_(std::move(rest_pose))
-    , by_name_(parents_.size()) {
+    , by_name_(parents_.size())
+    , subtree_ends_(parents_.size()) {
     std::iota(by_name_.begin(), by_name_.end(), JointIndex{0});
     std::ranges::sort(by_name_, [this](JointIndex a, JointIndex b) { return names_[a] < names_[b]; });
 
@@ -32,6 +33,15 @@ Skeleton::Skeleton(std::vector<JointIndex> parents, std::vector<std::string> nam
         mix(static_cast<unsigned char>(parents_[i] >> 8));
     }
     fingerprint_ = hash;
+
+    // Depth-first order: a joint's subtree ends where the next joint outside it begins. Walking backwards, each joint
+    // extends its parent's subtree to at least its own end.
+    for (std::size_t i = parents_.size(); i-- > 0;) {
+        subtree_ends_[i] = std::max<std::uint32_t>(subtree_ends_[i], static_cast<std::uint32_t>(i + 1));
+        if (parents_[i] != k_no_parent) {
+            subtree_ends_[parents_[i]] = std::max(subtree_ends_[parents_[i]], subtree_ends_[i]);
+        }
+    }
 }
 
 std::optional<JointIndex> Skeleton::find_joint(std::string_view name) const noexcept {
@@ -46,14 +56,7 @@ std::optional<JointIndex> Skeleton::find_joint(std::string_view name) const noex
 bool Skeleton::is_ancestor(JointIndex ancestor, JointIndex joint) const noexcept {
     BYTEE_ANIM_ASSERT(ancestor < parents_.size(), "joint {} out of range [0, {})", ancestor, parents_.size());
     BYTEE_ANIM_ASSERT(joint < parents_.size(), "joint {} out of range [0, {})", joint, parents_.size());
-    // Parents come first: walking up only ever decreases the index, so stop once below `ancestor`.
-    while (joint != k_no_parent && joint >= ancestor) {
-        if (joint == ancestor) {
-            return true;
-        }
-        joint = parents_[joint];
-    }
-    return false;
+    return joint >= ancestor && joint < subtree_ends_[ancestor];
 }
 
 SkeletonBuilder& SkeletonBuilder::add(JointDesc joint) {

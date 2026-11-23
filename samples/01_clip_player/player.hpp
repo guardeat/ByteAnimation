@@ -36,6 +36,7 @@ public:
         bool show_mesh = true;
         bool show_skeleton = true;
         float stiffness_scale = 1.0f; // preview only: physics comes later
+        bool look_at = false;         // the head follows a target circling the character (a look-at goal)
     };
 
 private:
@@ -57,6 +58,10 @@ private:
     double evaluate_microseconds_ = 0.0;
     float size_ = 1.0f; // height of the model's bounds, for framing and the ground grid
     math::Vec3 center_;
+    std::optional<anim::GoalId> look_goal_; // models with a head (or neck) joint
+    anim::JointIndex look_joint_ = 0;
+    math::Vec3 facing_{0.0f, 0.0f, 1.0f}; // the model's forward in its rest pose (estimated)
+    math::Vec3 look_target_;
 
 public:
     // Plays the model's first clip (if it has clips) from the start.
@@ -100,12 +105,15 @@ public:
     [[nodiscard]] double evaluate_microseconds() const noexcept { return evaluate_microseconds_; }
     [[nodiscard]] float size() const noexcept { return size_; }
     [[nodiscard]] math::Vec3 center() const noexcept { return center_; }
+    [[nodiscard]] bool can_look_at() const noexcept { return look_goal_.has_value(); }
 
 private:
     void rebuild();
     [[nodiscard]] std::pair<const anim::Clip*, float> dominant_clip() const noexcept;
     void update_event_log();
     void update_lines();
+    void add_look_goal();
+    void update_look_goal();
 };
 
 // Shows `player` from `camera` in `pass`, for a target of the given aspect ratio; the player's drawing data must stay

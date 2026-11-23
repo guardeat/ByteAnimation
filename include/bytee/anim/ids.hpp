@@ -1,7 +1,7 @@
 #pragma once
 
-// Strong ids: typed handles to the entries of a motion builder or a program (a parameter, a mask). Ids of different
-// kinds do not mix, and a default-constructed id is invalid (it refers to nothing).
+// Strong ids: typed handles to the entries of a motion builder, a program or a goal set (a parameter, a mask, a goal).
+// Ids of different kinds do not mix, and a default-constructed id is invalid (it refers to nothing).
 
 #include <bytee/anim/config.hpp>
 
@@ -10,7 +10,7 @@
 
 namespace bytee::anim {
 
-enum class IdKind : std::uint8_t { Param, Mask };
+enum class IdKind : std::uint8_t { Param, Mask, Goal };
 
 template <IdKind Kind_>
 class Id {
@@ -37,5 +37,7 @@ public:
 using Param = Id<IdKind::Param>;
 // Per-joint weights limiting a blend or additive layer to part of the skeleton (MotionBuilder::mask).
 using Mask = Id<IdKind::Mask>;
+// A goal added to a Goals set or a Character (Goals::add, Character::add_goal).
+using GoalId = Id<IdKind::Goal>;
 
 } // namespace bytee::anim

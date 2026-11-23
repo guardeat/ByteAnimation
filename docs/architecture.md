@@ -40,6 +40,8 @@ include/bytee/anim/          public API (one concept per header)
   motion.hpp            MotionBuilder, Motion, Weight, ClipOptions, BlendSample(2D), blend / additive
   program.hpp           Program (compiled motion, move-only), ProgramState (per character), JointDelta
   inertializer.hpp      Inertializer: instant switches with decaying offsets
+  ik.hpp                two-bone and look-at solvers, find_two_bone_chain, rest_local_axis, translate_in_model
+  goals.hpp             Goal (two-bone, look-at, foot placement), Goals set, GroundQuery
   character.hpp         Character: play, layers, events, root motion
   archive.hpp           runtime file format: save / load skeletons and clips, file helpers
   detail/               internal types public classes need by value (clip channels, clip clocks, slot ranges)
@@ -81,7 +83,8 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
 - Storage (SoA): parents, names, rest pose (local transforms), plus a name index sorted by name for
   allocation-free `find_joint(std::string_view)`.
 - Queries: `joint_count()`, `parent(i)`, `name(i)`, `find_joint(name)` → `std::optional<JointIndex>`, `rest_pose()`,
-  `parents()`, `is_ancestor(ancestor, joint)`.
+  `parents()`, `is_ancestor(ancestor, joint)`, `subtree_end(joint)`. Depth-first order makes every subtree the
+  contiguous range `[joint, subtree_end(joint))`: subtree updates are one loop and `is_ancestor` is O(1).
 - Immutable and movable; copyable (explicit sharing by reference is the norm, copies are allowed for tools).
 - `fingerprint()`: FNV-1a hash of the joint names and parents (not the rest pose). Clips record the fingerprint of
   their skeleton, and loading a clip for a different skeleton fails.
@@ -260,9 +263,32 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   pose: the game moves the character. The rotation delta is reported, not extracted.
 - Later: state rules (transitions on conditions), root rotation extraction.
 
-## 9. Goals (planned)
-Declarative constraints solved after the program: `feet_on(ground)`, `look_at(target)`, `hand_on(handle)`, each
-with a weight. The solver (two-bone, FABRIK / CCD, later whole-body) is chosen per goal.
+## 9. Goals (IK)
+- **Solvers** (`ik.hpp`): stateless, in model space, allocation-free. They read the pose's model transforms and update
+  the pose and those transforms for every changed joint and its subtree (one loop over the contiguous range), so
+  solvers chain. Stiffness is left as it is.
+  - `solve_two_bone(skeleton, pose, model, chain, {target, pole, weight, keep_end_rotation, end_rotation_offset})`:
+    the goal (lerped by weight from the end's position) is clamped to the chain's reach; the law of cosines places the
+    mid joint in the plane of the goal and the pole (default: the mid joint's current side; a straight chain bends
+    toward any perpendicular); the root and mid turn with `from_to`; the end keeps its model rotation (a foot stays
+    flat), optionally turned by an offset (slope alignment). `find_two_bone_chain(skeleton, end)`.
+  - `solve_look_at(..., joint, {target, forward, max_angle, weight})`: turns the joint's local forward axis to the
+    target, limited and weighted. `rest_local_axis(skeleton, joint, model_direction)` gives the forward axis from the
+    character's facing direction.
+  - `translate_in_model`: moves a joint in model space (the pelvis, for foot placement).
+- **Goals** (`goals.hpp`): `Goal = std::variant<TwoBoneGoal, LookAtGoal, FootPlacementGoal>`, built by name
+  (`two_bone_goal`, `look_at_goal(skeleton, joint, facing)`, `foot_placement_goal(skeleton, pelvis, {feet}, ground)`).
+  A `Goals` set solves them in order and keeps what goals need between frames; `GoalId` strong ids, `goal(id)` to
+  update targets and weights, `set_enabled`.
+- **Foot placement**: a `GroundQuery` (`std::function<std::optional<GroundHit>(Vec3)>`, height and normal under a
+  model-space point) is asked under each animated foot. Feet move up or down by the ground height (the animation's
+  ground is y = 0), smoothed with a halflife; the pelvis follows the lowest foot (so every leg reaches, at most
+  `max_pelvis_drop`); each leg is solved with two-bone IK keeping the foot's rotation, turned to the ground normal.
+  Knees bend the way the animation bends them, or toward `knee_direction` when a leg is straight.
+- **Character**: `add_goal(goal)` → `GoalId`, `goal(id)`, `set_goal_enabled`; goals run last in `update` (after
+  the fade), so targets are reached exactly.
+- Later: whole-body / multi-joint chains (FABRIK / CCD), look-at distributed over spine and neck, hand-on-object
+  with orientation targets.
 
 ## 10. Physics (planned, `bytee::anim_physics`)
 - A ragdoll (bodies and constraints) generated from the skeleton, adjustable per joint.
@@ -306,7 +332,9 @@ with a weight. The solver (two-bone, FABRIK / CCD, later whole-body) is chosen p
   inverse_bind[joint]` in a per-frame buffer), the skeleton drawn on top colored by stiffness, an ImGui panel with
   model / clip selection, a second clip blended on top (a synced 1D blend space in a `MotionBuilder` program, with a
   sync toggle to compare; the timeline scrubs the shared cycle), feet drawn green while in contact, an event log
-  (feet landing), smooth (inertialized) switches with an adjustable half-life — all driven by an `anim::Character`,
+  (feet landing), smooth (inertialized) switches with an adjustable half-life, a look-at goal (the head follows a
+  target circling it; the model's facing is estimated from the head position for quadrupeds and the toes for bipeds)
+  — all driven by an `anim::Character`,
   play / pause / loop / speed, a timeline to scrub, and a stiffness
   preview. Orbit camera.
   `--frames N` exits after N frames and also switches model and clip on the way (automated runs).

@@ -4,9 +4,12 @@
 #include <bytee/math/projection.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <span>
+#include <string_view>
 
 namespace bytee::samples {
 
@@ -18,6 +21,23 @@ constexpr std::size_t k_event_log_size = 6;
 constexpr math::Vec4 k_limp{0.20f, 0.45f, 1.00f, 1.0f};
 constexpr math::Vec4 k_stiff{1.00f, 0.55f, 0.10f, 1.0f};
 constexpr math::Vec4 k_planted{0.20f, 0.95f, 0.30f, 1.0f};
+constexpr math::Vec4 k_target{1.00f, 0.90f, 0.10f, 1.0f};
+
+// The first joint whose name contains `part`, ignoring case.
+std::optional<anim::JointIndex> joint_containing(const anim::Skeleton& skeleton, std::string_view part) {
+    const auto lower = [](std::string_view text) {
+        std::string result{text};
+        std::ranges::transform(result, result.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return result;
+    };
+    for (anim::JointIndex joint = 0; joint < skeleton.joint_count(); ++joint) {
+        if (lower(skeleton.name(joint)).find(part) != std::string::npos) {
+            return joint;
+        }
+    }
+    return std::nullopt;
+}
 
 } // namespace
 
@@ -27,7 +47,7 @@ Player::Player(CharacterModel model)
     , pose_(model_.asset.skeleton)
     , model_matrices_(model_.asset.skeleton.joint_count())
     , joint_matrices_(model_.asset.skins[0].joints.size()) {
-    lines_.reserve(2 * model_matrices_.size());
+    lines_.reserve(2 * model_matrices_.size() + 6);
     rebuild();
     update(0.0f);
     // Frame the bind-time joint positions.
@@ -39,6 +59,76 @@ Player::Player(CharacterModel model)
     }
     size_ = std::max(math::length(high - low), 1e-3f);
     center_ = (low + high) * 0.5f;
+    add_look_goal();
+}
+
+// The model's forward in its rest pose, estimated from the skeleton: a head well in front of the body (quadrupeds)
+// points forward; otherwise (bipeds) the toes do — the ground-level leaf joints, from their parents. Models that use
+// neither get +Z, the usual glTF forward.
+math::Vec3 estimate_facing(const anim::Skeleton& skeleton, std::span<const math::Transform> rest,
+                           std::optional<anim::JointIndex> head, float size) {
+    math::Vec3 centroid;
+    float ground = 1e30f;
+    for (const math::Transform& joint : rest) {
+        centroid += joint.translation / static_cast<float>(rest.size());
+        ground = std::min(ground, joint.translation.y);
+    }
+    if (head) {
+        const math::Vec3 ahead = rest[*head].translation - centroid;
+        if (math::length(math::Vec2{ahead.x, ahead.z}) > 0.25f * size) {
+            return math::normalize(math::Vec3{ahead.x, 0.0f, ahead.z});
+        }
+    }
+    std::vector<bool> has_child(skeleton.joint_count(), false);
+    for (anim::JointIndex joint = 0; joint < skeleton.joint_count(); ++joint) {
+        if (skeleton.parent(joint) != anim::k_no_parent) {
+            has_child[skeleton.parent(joint)] = true;
+        }
+    }
+    math::Vec3 toes;
+    for (anim::JointIndex joint = 0; joint < skeleton.joint_count(); ++joint) {
+        const anim::JointIndex parent = skeleton.parent(joint);
+        if (!has_child[joint] && parent != anim::k_no_parent && rest[joint].translation.y - ground < 0.1f * size) {
+            const math::Vec3 toe = rest[joint].translation - rest[parent].translation;
+            toes += math::Vec3{toe.x, 0.0f, toe.z};
+        }
+    }
+    return math::normalize_or(toes, math::axis::z, 1e-3f * size);
+}
+
+// A look-at goal on the head (or the neck), turning from the model's estimated forward.
+void Player::add_look_goal() {
+    const anim::Skeleton& skeleton = model_.asset.skeleton;
+    std::optional<anim::JointIndex> head = joint_containing(skeleton, "head");
+    if (!head) {
+        head = joint_containing(skeleton, "neck");
+    }
+    std::vector<math::Transform> rest(skeleton.joint_count());
+    anim::to_model(skeleton, anim::Pose{skeleton}, rest);
+    facing_ = estimate_facing(skeleton, rest, head, size_);
+    if (!head) {
+        return;
+    }
+    anim::Result<anim::LookAtGoal> goal = anim::look_at_goal(skeleton, skeleton.name(*head), facing_);
+    if (goal) {
+        goal->target.max_angle = math::radians(75.0f);
+        look_joint_ = *head;
+        look_goal_ = animator_.add_goal(*std::move(goal));
+        animator_.set_goal_enabled(*look_goal_, false);
+    }
+}
+
+// The target circles the head at its height, starting 60 degrees to the side (so the turn shows at once).
+void Player::update_look_goal() {
+    if (!look_goal_) {
+        return;
+    }
+    animator_.set_goal_enabled(*look_goal_, controls_.look_at);
+    const float angle = math::radians(60.0f) + 0.9f * clock_;
+    const math::Vec3 side = math::cross(math::axis::y, facing_);
+    const math::Vec3 head = model_matrices_[look_joint_].columns[3].xyz();
+    look_target_ = head + (facing_ * std::cos(angle) + side * std::sin(angle)) * (0.6f * size_);
+    std::get<anim::LookAtGoal>(animator_.goal(*look_goal_)).target.target = look_target_;
 }
 
 const anim::Clip* Player::current_clip() const noexcept {
@@ -86,6 +176,7 @@ void Player::update(float seconds) {
     animator_.set_halflife(controls_.smooth_switches ? controls_.halflife : 1e-3f);
     animator_.set_playback_rate(controls_.playing ? controls_.speed : 0.0f);
     animator_.set("blend", controls_.blend_weight);
+    update_look_goal();
     animator_.update(seconds);
     pose_ = animator_.pose();
     for (float& stiffness : pose_.stiffness()) {
@@ -164,6 +255,13 @@ void Player::update_lines() {
         const math::Vec4 color = planted ? k_planted : math::lerp(k_limp, k_stiff, pose_.stiffness()[joint]);
         lines_.push_back({model_matrices_[parent].columns[3].xyz(), color});
         lines_.push_back({model_matrices_[joint].columns[3].xyz(), color});
+    }
+    if (look_goal_ && controls_.look_at) { // the target: a small cross
+        const float arm = 0.05f * size_;
+        for (const math::Vec3 axis : {math::axis::x, math::axis::y, math::axis::z}) {
+            lines_.push_back({look_target_ - axis * arm, k_target});
+            lines_.push_back({look_target_ + axis * arm, k_target});
+        }
     }
 }
 

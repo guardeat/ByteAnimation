@@ -46,6 +46,8 @@ add_library(bytee_anim STATIC
     src/compiler.cpp
     src/contacts.cpp
     src/error.cpp
+    src/goals.cpp
+    src/ik.cpp
     src/inertializer.cpp
     src/motion.cpp
     src/pose.cpp

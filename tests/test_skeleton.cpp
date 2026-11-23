@@ -121,3 +121,19 @@ TEST_CASE("The joint limit is k_max_joints") {
     builder.add({.name = "one_too_many"});
     CHECK(build_error(builder).message == "skeleton has 65536 joints, more than the maximum of 65535");
 }
+
+TEST_CASE("Subtrees are contiguous: subtree_end and is_ancestor agree with walking up the parents") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    for (anim::JointIndex ancestor = 0; ancestor < skeleton.joint_count(); ++ancestor) {
+        for (anim::JointIndex joint = 0; joint < skeleton.joint_count(); ++joint) {
+            bool below = false;
+            for (anim::JointIndex up = joint; up != anim::k_no_parent; up = skeleton.parent(up)) {
+                below = below || up == ancestor;
+            }
+            CHECK(skeleton.is_ancestor(ancestor, joint) == below);
+            CHECK((joint >= ancestor && joint < skeleton.subtree_end(ancestor)) == below);
+        }
+    }
+    CHECK(skeleton.subtree_end(0) == skeleton.joint_count()); // hips carry everything
+    CHECK(skeleton.subtree_end(*skeleton.find_joint("head")) == *skeleton.find_joint("head") + 1u);
+}

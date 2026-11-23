@@ -46,7 +46,9 @@ samples run (zero noise) → one commit.
   byte-identical.
 
 ## Phase 4 — Goals
-- [ ] **Step 11 — Goals.** Two-bone IK, look-at, foot placement on ground queries.
+- [x] **Step 11 — Goals.** `ik.hpp` (two-bone with pole and end rotation, look-at with limits), `goals.hpp`
+  (`Goal` variant, `Goals` set, foot placement on ground queries with pelvis adjustment, slope alignment and
+  smoothing), Character goals; contiguous skeleton subtrees (`subtree_end`, O(1) `is_ancestor`). Sample: look-at.
 
 ## Phase 5 — Physics
 - [ ] **Step 12 — Ragdoll.** `bytee::anim_physics` with Jolt: ragdoll generated from the skeleton.

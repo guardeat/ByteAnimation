@@ -96,7 +96,8 @@ core::Result<void> CharacterPass::set_character(const CharacterModel& model) {
     index_count_ = static_cast<uint32_t>(indices.size());
 
     joint_capacity_ = static_cast<uint32_t>(model.asset.skins[0].joints.size());
-    line_capacity_ = 2 * static_cast<uint32_t>(model.asset.skeleton.joint_count());
+    // Two vertices per bone, plus a few markers (e.g. a look-at target).
+    line_capacity_ = 2 * static_cast<uint32_t>(model.asset.skeleton.joint_count()) + k_marker_vertices;
     for (FrameBuffers& frame : frames_) {
         core::Result<rhi::Buffer> joints =
             device_->create_buffer({.size = uint64_t{joint_capacity_} * sizeof(math::Mat4),

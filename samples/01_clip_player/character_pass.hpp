@@ -58,6 +58,7 @@ private:
     bool show_mesh_ = true;
 
 public:
+    static constexpr uint32_t k_marker_vertices = 16; // line vertices beyond the skeleton's bones
     static constexpr render::rhi::ClearColor k_sky{0.55f, 0.72f, 0.92f, 1.0f}; // linear; matches scene.glsl
 
     // Uploads the character's mesh and sizes the per-frame buffers. The GPU must be idle (Device::wait_idle) when

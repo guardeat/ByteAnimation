@@ -99,6 +99,9 @@ void view_section(Player& player) {
     ImGui::Checkbox("Skeleton", &controls.show_skeleton);
     ImGui::SetNextItemWidth(200.0f);
     ImGui::SliderFloat("Stiffness (preview)", &controls.stiffness_scale, 0.0f, 1.0f, "%.2f");
+    if (player.can_look_at()) {
+        ImGui::Checkbox("Look at (IK)", &controls.look_at);
+    }
     ImGui::TextDisabled("Bones: orange holds the pose, blue is limp, green feet are planted. Physics: step 13.");
 }
 

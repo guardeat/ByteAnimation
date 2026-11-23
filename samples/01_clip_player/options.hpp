@@ -3,6 +3,7 @@
 // The command line:
 //   01_clip_player [model.glb] [--frames N]
 //   01_clip_player [model.glb] --screenshot out.ppm [--time seconds]
+//   --look-at: the head follows a target circling the character (IK)
 
 #include <cstdint>
 #include <expected>
@@ -23,6 +24,7 @@ struct Options {
     std::optional<uint64_t> max_frames;    // --frames: exit after N frames (automated runs)
     std::optional<std::string> screenshot; // --screenshot: render one frame offscreen to this PPM file, no window
     std::optional<float> time;             // --time: the screenshot's time into the first clip, in seconds
+    bool look_at = false;                  // --look-at: start with the look-at goal on
 };
 
 // The error is a message for the user.

@@ -41,13 +41,16 @@ namespace {
 
 constexpr uint32_t k_frames_in_flight = 2;
 
-// Automated runs orbit, show the second model a third of the way in, then blend the last clip with the first (synced)
-// two thirds of the way in. Returns the model to switch to, if it is time.
+// Automated runs orbit, show the second model a third of the way in, turn on the look-at goal halfway, then blend the
+// last clip with the first (synced) two thirds of the way in. Returns the model to switch to, if it is time.
 std::optional<std::size_t> automate(samples::Player& player, samples::OrbitCamera& camera, uint64_t frame,
                                     uint64_t max_frames, std::size_t model_count) {
     camera.yaw += 0.01f;
     if (frame == 2 * max_frames / 3 && player.clip_count() > 1) {
         player.play(player.clip_count() - 1, 0);
+    }
+    if (frame == max_frames / 2) {
+        player.controls().look_at = true;
     }
     if (frame == max_frames / 3 && model_count > 1) {
         return 1;
@@ -90,9 +93,10 @@ int main(int argc, char** argv) {
     }
     std::optional<samples::Player> player{std::in_place, *std::move(loaded)};
 
+    player->controls().look_at = options->look_at;
     if (options->screenshot) {
-        if (options->time) {
-            player->set_time(*options->time);
+        if (options->look_at || options->time) {
+            player->set_time(options->time.value_or(0.0f));
             player->update(0.0f);
         }
         return samples::render_screenshot(*player, *options->screenshot, logger);

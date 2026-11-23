@@ -11,6 +11,8 @@
 //   draw(hero.pose());
 //   for (const anim::CharacterEvent& event : hero.events()) { ... }   // clip events, foot contacts
 //   move_entity(hero.root_motion().translation);
+//   const anim::GoalId look = hero.add_goal(*anim::look_at_goal(skeleton, "head"));   // IK after the animation
+//   std::get<anim::LookAtGoal>(hero.goal(look)).target.target = camera_in_model_space;
 //
 // Programs and clips are shared and must outlive the character while it plays them; the character owns only its
 // per-character state (clocks, parameters, poses, the inertializer). Clips played directly are compiled once and
@@ -18,6 +20,7 @@
 
 #include <bytee/anim/clip.hpp>
 #include <bytee/anim/error.hpp>
+#include <bytee/anim/goals.hpp>
 #include <bytee/anim/inertializer.hpp>
 #include <bytee/anim/motion.hpp>
 #include <bytee/anim/pose.hpp>
@@ -98,6 +101,7 @@ private:
     std::vector<ClipProgram> clip_programs_;
     std::vector<Layer> layers_;
     Inertializer inertia_;
+    Goals goals_;
     Pose pose_;
     Pose layer_pose_;
     Pose rest_pose_;
@@ -140,7 +144,12 @@ public:
     // Multiplies how fast the clips advance (negative plays backwards); fades still run in real time.
     void set_playback_rate(float rate) noexcept { playback_rate_ = rate; }
 
-    // Advances `seconds`: clocks, pose, layers, the fade, root motion and events. No allocation.
+    // Goals (IK) solved after the animation and its fades, in order of addition: targets are reached exactly.
+    GoalId add_goal(Goal goal) { return goals_.add(std::move(goal)); }
+    [[nodiscard]] Goal& goal(GoalId id) noexcept { return goals_.goal(id); }
+    void set_goal_enabled(GoalId id, bool enabled) noexcept { goals_.set_enabled(id, enabled); }
+
+    // Advances `seconds`: clocks, pose, layers, root motion, the fade, goals and events. No allocation.
     void update(float seconds) noexcept;
 
     [[nodiscard]] const Pose& pose() const noexcept { return pose_; }

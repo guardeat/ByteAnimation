@@ -142,6 +142,26 @@ int main(int argc, char** argv) {
             character->update(0.016f);
         }
     });
+    // IK after the animation: a look-at and two two-bone goals (hands / feet), solved per character.
+    std::vector<std::unique_ptr<anim::Goals>> goal_sets;
+    goal_sets.reserve(characters);
+    for (std::size_t c = 0; c < characters; ++c) {
+        auto goals = std::make_unique<anim::Goals>(skeleton);
+        anim::LookAtGoal look = *anim::look_at_goal(skeleton, "joint_10");
+        look.target.target = math::Vec3{1.0f, 2.0f, 3.0f};
+        goals->add(look);
+        for (const char* end : {"joint_70", "joint_90"}) {
+            anim::TwoBoneGoal reach = *anim::two_bone_goal(skeleton, end);
+            reach.target.target = math::Vec3{0.5f, -0.5f, 0.2f};
+            goals->add(reach);
+        }
+        goal_sets.push_back(std::move(goals));
+    }
+    measure("Goals::apply (look-at + 2 two-bone)", joints, [&] {
+        for (std::size_t c = 0; c < characters; ++c) {
+            goal_sets[c]->apply(poses[c], 0.016f);
+        }
+    });
     measure("reset_to_rest", joints, [&] {
         for (anim::Pose& pose : poses) {
             pose.reset_to_rest(skeleton);

@@ -43,7 +43,8 @@ private:
     std::vector<JointIndex> parents_;
     std::vector<std::string> names_;
     std::vector<math::Transform> rest_pose_;
-    std::vector<JointIndex> by_name_; // joint indices sorted by name, for find_joint
+    std::vector<JointIndex> by_name_;         // joint indices sorted by name, for find_joint
+    std::vector<std::uint32_t> subtree_ends_; // one past the last joint below each joint (subtrees are contiguous)
     std::uint64_t fingerprint_ = 0;
 
 public:
@@ -68,6 +69,13 @@ public:
 
     // True when `ancestor` is `joint` itself or above it in the hierarchy.
     [[nodiscard]] bool is_ancestor(JointIndex ancestor, JointIndex joint) const noexcept;
+
+    // Joints are stored depth-first, so `joint` and everything below it are the contiguous range
+    // [joint, subtree_end(joint)): updating a subtree is one loop, with no ancestry checks.
+    [[nodiscard]] std::size_t subtree_end(JointIndex joint) const noexcept {
+        BYTEE_ANIM_ASSERT(joint < subtree_ends_.size(), "joint {} out of range [0, {})", joint, subtree_ends_.size());
+        return subtree_ends_[joint];
+    }
 
     // A hash of the joint names and hierarchy (not the rest pose): clips and files built for this skeleton carry it,
     // so a mismatch is detected when loading.

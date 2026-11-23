@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdlib>
 #include <format>
+#include <span>
 #include <string_view>
 
 namespace bytee::samples {
@@ -13,6 +14,12 @@ namespace bytee::samples {
 namespace {
 
 constexpr std::array<std::string_view, 3> k_value_options = {"--frames", "--screenshot", "--time"};
+constexpr std::array<std::string_view, 1> k_flag_options = {"--look-at"};
+
+bool has_flag(int argc, char** argv, std::string_view name) {
+    return std::ranges::any_of(std::span{argv + 1, static_cast<std::size_t>(std::max(argc - 1, 0))},
+                               [name](const char* argument) { return argument == name; });
+}
 
 std::optional<std::string_view> option_value(int argc, char** argv, std::string_view name) {
     for (int i = 1; i + 1 < argc; ++i) {
@@ -43,6 +50,9 @@ std::vector<ModelChoice> find_models(int argc, char** argv) {
             ++i; // skip the value
             continue;
         }
+        if (std::ranges::find(k_flag_options, argument) != k_flag_options.end()) {
+            continue;
+        }
         const std::filesystem::path path{argument};
         models.push_back({path.stem().string(), path});
     }
@@ -59,7 +69,9 @@ std::vector<ModelChoice> find_models(int argc, char** argv) {
 } // namespace
 
 std::expected<Options, std::string> parse_options(int argc, char** argv) {
-    Options options{.models = find_models(argc, argv), .max_frames = frame_limit(argc, argv)};
+    Options options{.models = find_models(argc, argv),
+                    .max_frames = frame_limit(argc, argv),
+                    .look_at = has_flag(argc, argv, "--look-at")};
     if (options.models.empty()) {
         return std::unexpected{"no models: pass a .glb file, or build the tests' model downloads first"};
     }

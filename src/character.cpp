@@ -35,6 +35,7 @@ Character::Character(const Skeleton& skeleton, CharacterOptions options)
     : skeleton_(&skeleton)
     , options_(std::move(options))
     , inertia_(skeleton)
+    , goals_(skeleton)
     , pose_(skeleton)
     , layer_pose_(skeleton)
     , rest_pose_(skeleton) {
@@ -114,6 +115,7 @@ void Character::update(float seconds) noexcept {
         switched_ = false;
     }
     inertia_.update(pose_, seconds);
+    goals_.apply(pose_, seconds);
 }
 
 void Character::update_base(float clip_seconds) noexcept {
