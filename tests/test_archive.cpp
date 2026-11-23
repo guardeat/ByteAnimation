@@ -89,7 +89,7 @@ TEST_CASE("Wrong, truncated or damaged data is an error, never a crash") {
 
     std::vector<std::byte> future = skeleton_bytes;
     future[4] = std::byte{9};
-    CHECK(anim::load_skeleton(future).error().message == "skeleton data has version 9, expected 1 to 2");
+    CHECK(anim::load_skeleton(future).error().message == "skeleton data has version 9, expected 1 to 3");
 
     // Every truncation fails cleanly.
     for (std::size_t size = 0; size < skeleton_bytes.size(); ++size) {

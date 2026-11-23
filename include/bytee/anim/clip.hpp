@@ -15,6 +15,7 @@
 #include <bytee/anim/pose.hpp>
 #include <bytee/anim/skeleton.hpp>
 #include <bytee/math/quat.hpp>
+#include <bytee/math/transform.hpp>
 #include <bytee/math/vec.hpp>
 
 #include <algorithm>
@@ -60,6 +61,14 @@ struct Contact {
     friend bool operator==(const Contact&, const Contact&) = default;
 };
 
+// A named moment in a clip (a footstep sound, a hit frame, ...); reported by Character when playback crosses it.
+struct ClipEvent {
+    std::string name;
+    float time = 0.0f;
+
+    friend bool operator==(const ClipEvent&, const ClipEvent&) = default;
+};
+
 namespace detail {
 
 struct ClipAccess; // archive.cpp: reads and writes a clip's channels
@@ -86,6 +95,7 @@ private:
     detail::Channel<float> stiffness_;
     std::vector<Contact> contacts_;   // sorted by joint, then start
     std::vector<float> sync_markers_; // sorted, distinct, in [0, duration)
+    std::vector<ClipEvent> events_;   // sorted by time
 
 public:
     // An empty clip (no joints); real ones come from ClipBuilder::build().
@@ -108,6 +118,15 @@ public:
     // Writes the clip's pose at `time` into every joint of `pose` (same joint count; asserted). Between the last key
     // and the duration a channel holds its last value. No allocation.
     void sample(float time, Pose& pose, Wrap wrap = Wrap::Loop) const noexcept;
+
+    // One joint's local transform at `time` (what sample() writes for it). No allocation.
+    [[nodiscard]] math::Transform sample_joint(JointIndex joint, float time, Wrap wrap = Wrap::Loop) const noexcept;
+
+    // Named events, sorted by time.
+    [[nodiscard]] std::span<const ClipEvent> events() const noexcept { return events_; }
+    // A copy with these events (replacing any). ErrorCode::InvalidData for empty names or times outside
+    // [0, duration].
+    [[nodiscard]] Result<Clip> with_events(std::vector<ClipEvent> events) const;
 
     // Contacts (sorted by joint, then start) and sync markers: the times where a cycle segment begins, e.g. each
     // time the leading foot lands. See detect_contacts / annotate_contacts (contacts.hpp).
@@ -153,12 +172,16 @@ private:
     std::vector<Track<math::Quat>> rotations_;
     std::vector<Track<math::Vec3>> scales_;
     std::vector<Track<float>> stiffness_;
+    std::vector<ClipEvent> events_;
 
 public:
     explicit ClipBuilder(const Skeleton& skeleton, std::string name = {});
 
     // The clip's length in seconds (>= every key time). Default: the time of the last key over all tracks.
     ClipBuilder& duration(float seconds);
+
+    // A named event at `time` seconds (within the duration).
+    ClipBuilder& event(std::string name, float time);
 
     ClipBuilder& translation(std::string_view joint, std::span<const TranslationKey> keys,
                              Interpolation interpolation = Interpolation::Linear);

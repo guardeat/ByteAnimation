@@ -98,6 +98,29 @@ void Clip::sample(float time, Pose& pose, Wrap wrap) const noexcept {
     }
 }
 
+math::Transform Clip::sample_joint(JointIndex joint, float time, Wrap wrap) const noexcept {
+    BYTEE_ANIM_ASSERT(joint < joint_count(), "joint {} out of range [0, {})", joint, joint_count());
+    const float t = wrap_time(time, wrap);
+    return {sample_channel(translations_, joint, t), sample_channel(rotations_, joint, t),
+            sample_channel(scales_, joint, t)};
+}
+
+Result<Clip> Clip::with_events(std::vector<ClipEvent> events) const {
+    for (const ClipEvent& event : events) {
+        if (event.name.empty()) {
+            return make_error(ErrorCode::InvalidData, "clip '{}' has an event without a name", name_);
+        }
+        if (!std::isfinite(event.time) || event.time < 0.0f || event.time > duration_) {
+            return make_error(ErrorCode::InvalidData, "event '{}' at {}s is outside [0, {}]", event.name, event.time,
+                              duration_);
+        }
+    }
+    std::ranges::stable_sort(events, {}, &ClipEvent::time);
+    Clip clip = *this;
+    clip.events_ = std::move(events);
+    return clip;
+}
+
 bool Clip::in_contact(JointIndex joint, float time) const noexcept {
     const float t = wrap_time(time, Wrap::Loop);
     for (const Contact& contact : contacts_) {
@@ -207,6 +230,11 @@ float Clip::segment_duration(float phase) const noexcept {
 ClipBuilder::ClipBuilder(const Skeleton& skeleton, std::string name)
     : skeleton_(&skeleton)
     , name_(std::move(name)) {}
+
+ClipBuilder& ClipBuilder::event(std::string name, float time) {
+    events_.push_back({std::move(name), time});
+    return *this;
+}
 
 ClipBuilder& ClipBuilder::duration(float seconds) {
     duration_ = seconds;
@@ -372,7 +400,10 @@ Result<Clip> ClipBuilder::build() const {
     clip.rotations_ = *std::move(rotations);
     clip.scales_ = *std::move(scales);
     clip.stiffness_ = *std::move(stiffness);
-    return clip;
+    if (events_.empty()) {
+        return clip;
+    }
+    return clip.with_events(events_);
 }
 
 } // namespace bytee::anim

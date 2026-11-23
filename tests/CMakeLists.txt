@@ -3,6 +3,7 @@ bytee_anim_fetch_doctest()
 add_executable(bytee_anim_tests
     main.cpp
     test_archive.cpp
+    test_character.cpp
     test_clip.cpp
     test_contacts.cpp
     test_config.cpp

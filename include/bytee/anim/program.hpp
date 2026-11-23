@@ -16,6 +16,7 @@
 #include <bytee/anim/pose.hpp>
 #include <bytee/anim/skeleton.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -97,10 +98,19 @@ private:
     Program() noexcept = default;
 };
 
+// A joint's movement over one update: translation and rotation deltas (in the joint's parent space).
+struct JointDelta {
+    math::Vec3 translation;
+    math::Quat rotation;
+};
+
 class ProgramState {
 private:
     const Program* program_;
     std::vector<float> clip_times_;
+    std::vector<float> clip_advances_; // seconds each clip moved during the last update (signed, loops unwrapped)
+    std::vector<JointDelta> delta_stack_;
+    std::vector<std::array<std::uint32_t, 2>> range_stack_; // clip_weights: [first, end) clip slots per entry
     std::vector<float> params_;
     std::vector<Pose> stack_;
     std::vector<float> weights_;     // blend space weights, computed by BlendSpaceBegin
@@ -119,6 +129,9 @@ public:
 
     // Seconds into clip `slot` (already wrapped).
     [[nodiscard]] float clip_time(std::size_t slot) const noexcept;
+    // Seconds clip `slot` moved during the last update(): signed (backwards playback), loops unwrapped (a 0.4 s clip
+    // advanced by 1 s reports 1).
+    [[nodiscard]] float clip_advance(std::size_t slot) const noexcept;
     void set_clip_time(std::size_t slot, float seconds) noexcept;
 
     // Advances every clip by `seconds` times its speed, wrapped by its clip options. Clips of synced blend spaces
@@ -136,6 +149,16 @@ public:
     // The weights blend space `index` gives its samples for the current parameter values (sum 1), into `weights`
     // (at least as many entries as samples; asserted). For tools and tests.
     void blend_space_weights(std::size_t index, std::span<float> weights) const noexcept;
+
+    // How much each clip contributes to the pose for the current parameters, in [0, 1], into `weights` (one per clip
+    // slot; asserted). Blends split between their inputs; masked blends and additive layers are layers: the base keeps
+    // its weight, the layer gets the blend weight (scaled by the mask's largest weight). No allocation.
+    void clip_weights(std::span<float> weights) noexcept;
+
+    // `joint`'s movement during the last update(), combined through the program like the pose: each clip contributes
+    // its own delta between its previous and current time (loops included), weighted by the blends. Root motion uses
+    // it. No allocation.
+    [[nodiscard]] JointDelta joint_delta(JointIndex joint) noexcept;
 
 private:
     // Places the clips of synced blend space `space` at its cycle position.

@@ -37,6 +37,7 @@ bytee_anim_add_bytemath()
 # bytee::anim — the core library.
 add_library(bytee_anim STATIC
     src/archive.cpp
+    src/character.cpp
     src/clip.cpp
     src/contacts.cpp
     src/error.cpp

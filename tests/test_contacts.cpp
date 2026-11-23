@@ -135,10 +135,10 @@ TEST_CASE("Contacts and markers survive the runtime format; version 1 clips stil
     }
     CHECK(loaded->sync_markers()[0] == clip.sync_markers()[0]);
 
-    // A version 1 blob: no contact / marker section.
+    // A version 1 blob: no contact / marker / event sections.
     const anim::Clip plain = stepping_clip(skeleton);
     std::vector<std::byte> bytes = anim::save(plain);
-    bytes.resize(bytes.size() - 8); // the two empty counts
+    bytes.resize(bytes.size() - 12); // the three empty counts
     const std::uint32_t version = 1;
     std::memcpy(bytes.data() + 4, &version, sizeof(version));
     const anim::Result<anim::Clip> old = anim::load_clip(bytes, skeleton);

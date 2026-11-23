@@ -34,7 +34,9 @@ samples run (zero noise) → one commit.
   blending, planted feet in green.
 
 ## Phase 3 — Control
-- [ ] **Step 10 — Character.** Parameters, `play`, layers, events, root motion, optional state rules.
+- [x] **Step 10 — Character.** `Character`: `play` (inertialized), parameters, layers (blend / additive, masked),
+  clip events (archive v3) and contact events, root motion; `ProgramState::clip_weights` / `joint_delta`. Sample
+  runs on a Character with an event log. (State rules moved to later.)
 
 ## Phase 4 — Goals
 - [ ] **Step 11 — Goals.** Two-bone IK, look-at, foot placement on ground queries.
@@ -45,6 +47,7 @@ samples run (zero noise) → one commit.
 - [ ] **Step 14 — Reactions.** Hit impulses, falling, getting up.
 
 ## Later
+- State rules (conditional transitions), root rotation extraction
 - Secondary motion (springs), retargeting (humanoid profile), LOD, recording / replay, motion matching
 - Clip compression, SIMD pose blending, zero-weight pruning for plain blends
 - Sample: base color textures (image decoding), smooth normals

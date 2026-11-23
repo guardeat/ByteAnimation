@@ -26,7 +26,7 @@ namespace {
 //             (translation, rotation, scale, stiffness), each: key count (u32), offsets ((joints + 1) u32),
 //             interpolation (joints u8), times (keys f32), values (keys x components f32);
 //             version 2: contact count (u32), contacts (joint u16, start f32, end f32), marker count (u32), markers
-//             (f32)
+//             (f32); version 3: event count (u32), events (name, time f32)
 constexpr std::uint32_t k_skeleton_magic = 0x4B535942; // "BYSK"
 constexpr std::uint32_t k_clip_magic = 0x4C435942;     // "BYCL"
 
@@ -232,6 +232,11 @@ struct ClipAccess {
         }
         writer.put(static_cast<std::uint32_t>(clip.sync_markers_.size()));
         writer.put_array(std::span<const float>{clip.sync_markers_});
+        writer.put(static_cast<std::uint32_t>(clip.events_.size()));
+        for (const ClipEvent& event : clip.events_) {
+            writer.put_string(event.name);
+            writer.put(event.time);
+        }
         return std::move(writer).finish();
     }
 
@@ -291,6 +296,22 @@ struct ClipAccess {
                 return corrupt("clip", "truncated");
             }
         }
+        std::vector<ClipEvent> events;
+        if (*version >= 3) {
+            const auto event_count = reader.get<std::uint32_t>();
+            // Each event takes at least 8 bytes.
+            if (reader.failed() || event_count > bytes.size() / 8) {
+                return corrupt("clip", "truncated");
+            }
+            events.resize(event_count);
+            for (ClipEvent& event : events) {
+                event.name = reader.get_string();
+                event.time = reader.get<float>();
+            }
+            if (reader.failed()) {
+                return corrupt("clip", "truncated");
+            }
+        }
         if (!reader.at_end()) {
             return corrupt("clip", "trailing bytes");
         }
@@ -300,6 +321,9 @@ struct ClipAccess {
         clip.stiffness_ = *std::move(stiffness);
         // with_contacts validates them (joints, times, marker order) like any other source.
         Result<Clip> annotated = clip.with_contacts(std::move(contacts), std::move(markers));
+        if (annotated) {
+            annotated = annotated->with_events(std::move(events));
+        }
         if (!annotated) {
             return corrupt("clip", annotated.error().message);
         }

@@ -34,6 +34,7 @@ include/bytee/anim/
   motion.hpp         MotionBuilder, Motion, Param, Mask, Weight, blend / additive
   program.hpp        Program (compiled motion), ProgramState (per character)
   inertializer.hpp   Inertializer: instant switches with decaying offsets
+  character.hpp      Character: play, layers, events, root motion
   clip.hpp           Clip (keyframe channels, contacts, sync markers, phase), ClipBuilder, sampling
   contacts.hpp       find_feet, detect_contacts, annotate_contacts
   archive.hpp        runtime file format: save / load skeletons and clips, file helpers
@@ -210,6 +211,27 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   `time_at_phase(u · kᵢ)`, so feet land together. Synced clips loop; their start time and wrap are ignored.
   `sync_phase` / `set_sync_phase` for tools. Every use of a blend space gets its own entry (weights, sync state).
 
+## 8b. Character (step 10)
+- `Character{skeleton, {root_motion_joint, extract_root_motion, halflife, event_weight_threshold}}`: one animated
+  character. It owns only per-character state (a `ProgramState`, layer states, an `Inertializer`, poses, events);
+  programs and clips are shared and must outlive it while played.
+- `play(program)` / `play(clip)` (compiled once per clip and kept): starts from the beginning; the jump from the
+  current pose fades with the halflife (inertialization, §8). `set(name, value)` reaches the program and every layer.
+- Layers: `add_layer(name, program, {weight, mask, additive})` in order over the base motion — blended toward
+  (`blend_poses`) or added relative to the rest pose (`add_pose_delta`); `set_layer_weight`, `layer_state`.
+- `update(seconds)`: clocks (scaled by `set_playback_rate`; fades run in real time), pose, layers, root motion
+  extraction, fade, events. No allocation (`play` / `add_layer` may allocate).
+- **Events** (`events()`, at most 64 per update): clip events (`ClipEvent { name, time }`, authored with
+  `ClipBuilder::event`, archive v3) and contact begin / end crossed during the update, forwards, backwards and over
+  loop seams. They come from clips whose effective weight (`ProgramState::clip_weights`: blends split, masked blends
+  and additive layers keep the base) exceeds the threshold, or from the heaviest clip when none does — no double
+  footsteps in a 50/50 blend.
+- **Root motion** (`root_motion()`): `ProgramState::joint_delta(joint)` runs the program for that single joint, each
+  clip contributing its movement between its previous and current time (`clip_advance`, loops unwrapped), weighted
+  like the pose. With `extract_root_motion` the joint's horizontal translation is reset to its rest value in the
+  pose: the game moves the character. The rotation delta is reported, not extracted.
+- Later: state rules (transitions on conditions), root rotation extraction.
+
 ## 9. Goals (planned)
 Declarative constraints solved after the program: `feet_on(ground)`, `look_at(target)`, `hand_on(handle)`, each
 with a weight. The solver (two-bone, FABRIK / CCD, later whole-body) is chosen per goal.
@@ -255,8 +277,8 @@ with a weight. The solver (two-bone, FABRIK / CCD, later whole-body) is chosen p
   models). GPU linear blend skinning (vertices pulled by device address, joint matrices `model[joint] *
   inverse_bind[joint]` in a per-frame buffer), the skeleton drawn on top colored by stiffness, an ImGui panel with
   model / clip selection, a second clip blended on top (a synced 1D blend space in a `MotionBuilder` program, with a
-  sync toggle to compare; the timeline scrubs the shared cycle), feet drawn green while in contact, smooth
-  (inertialized) switches with an adjustable half-life,
+  sync toggle to compare; the timeline scrubs the shared cycle), feet drawn green while in contact, an event log
+  (feet landing), smooth (inertialized) switches with an adjustable half-life — all driven by an `anim::Character`,
   play / pause / loop / speed, a timeline to scrub, and a stiffness
   preview. Orbit camera.
   `--frames N` exits after N frames and also switches model and clip on the way (automated runs).
