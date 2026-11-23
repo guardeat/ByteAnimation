@@ -12,6 +12,7 @@
 
 #include <array>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 namespace anim = bytee::anim;
@@ -445,4 +446,65 @@ TEST_CASE("Samples with zero weight are skipped, nested blend spaces included, w
     CHECK(hips_x_at(1.5f) == doctest::Approx(5.5f));
     state.set(inner, 1.0f);
     CHECK(hips_x_at(0.0f) == doctest::Approx(2.0f));
+}
+
+TEST_CASE("Parameters and masks are strong ids; invalid ids are reported") {
+    static_assert(!std::is_convertible_v<anim::Param, anim::Mask>);
+    static_assert(!std::is_convertible_v<std::uint32_t, anim::Param>);
+    CHECK_FALSE(anim::Param{}.is_valid());
+    CHECK(anim::Param{3}.index() == 3);
+    CHECK(anim::Param{3} == anim::Param{3});
+
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    const auto error_of = [&](auto&& build) {
+        anim::MotionBuilder m{skeleton};
+        const anim::Result<anim::Program> program = m.compile(build(m));
+        REQUIRE_FALSE(program.has_value());
+        return program.error().message;
+    };
+    CHECK(error_of([](anim::MotionBuilder& m) { return blend(m.rest(), m.rest(), anim::Param{}); }) ==
+          "blend weight uses an unknown parameter");
+    CHECK(error_of([](anim::MotionBuilder& m) { return additive(m.rest(), m.rest(), 1.0f, anim::Mask{}); }) ==
+          "additive uses an unknown mask");
+
+    anim::MotionBuilder m{skeleton};
+    const anim::Param speed = m.param("speed", 0.5f);
+    const anim::Program program = compile(m, blend(m.rest(), m.rest(), speed));
+    CHECK(program.find_param("speed") == speed);
+    CHECK_FALSE(program.find_param("direction").has_value());
+}
+
+TEST_CASE("clip_weights and joint_delta follow the program like the pose, skipped samples included") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    const anim::Clip walk = moving_clip(skeleton, "walk", 2.0f, 0.4f, 1.0f); // hips: 2 m/s along x
+    const anim::Clip run = moving_clip(skeleton, "run", 4.0f, 1.2f, 0.0f);   // hips: 4 m/s
+    anim::MotionBuilder m{skeleton};
+    const anim::Param speed = m.param("speed", 0.5f);
+    // Clip slots: 0 walk, 1 run, 2 walk, 3 run (the third sample), 4 the additive layer (walk).
+    const anim::Motion space = m.blend_space(
+        speed, {{0.0f, m.clip(walk)}, {1.0f, m.clip(run)}, {2.0f, blend(m.clip(walk), m.clip(run), 0.25f)}});
+    const anim::Program program = compile(m, additive(space, m.clip(walk), 0.5f));
+    REQUIRE(program.clip_count() == 5);
+    anim::ProgramState state{program};
+    state.update(0.25f);
+    const anim::JointIndex hips = joint(skeleton, "hips");
+    std::array<float, 5> weights{};
+
+    state.clip_weights(weights); // the third sample is skipped
+    CHECK(weights[0] == doctest::Approx(0.5f));
+    CHECK(weights[1] == doctest::Approx(0.5f));
+    CHECK(weights[2] == 0.0f);
+    CHECK(weights[3] == 0.0f);
+    CHECK(weights[4] == doctest::Approx(0.5f));
+    // Walk 0.5 m and run 1 m blended halfway, plus half the layer's 0.5 m.
+    CHECK(state.joint_delta(hips).translation.x == doctest::Approx(1.0f));
+
+    state.set(speed, 2.0f); // only the third sample: walk 0.75, run 0.25
+    state.clip_weights(weights);
+    CHECK(weights[0] == 0.0f);
+    CHECK(weights[1] == 0.0f);
+    CHECK(weights[2] == doctest::Approx(0.75f));
+    CHECK(weights[3] == doctest::Approx(0.25f));
+    CHECK(weights[4] == doctest::Approx(0.5f));
+    CHECK(state.joint_delta(hips).translation.x == doctest::Approx(0.625f + 0.25f));
 }

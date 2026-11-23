@@ -13,6 +13,7 @@ add_executable(bytee_anim_tests
     test_motion.cpp
     test_pose.cpp
     test_skeleton.cpp
+    test_sync.cpp
 )
 target_include_directories(bytee_anim_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(bytee_anim_tests PRIVATE bytee_anim_doctest)

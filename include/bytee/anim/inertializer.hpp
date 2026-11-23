@@ -28,15 +28,21 @@ inline constexpr float k_default_inertialization_halflife = 0.1f; // seconds unt
 
 class Inertializer {
 private:
-    // Per joint: offsets (output - target) and their velocities.
-    std::vector<math::Vec3> translation_offsets_;
-    std::vector<math::Vec3> translation_velocities_;
-    std::vector<math::Vec3> rotation_offsets_; // rotation vectors: output = exp(offset) * target
-    std::vector<math::Vec3> rotation_velocities_;
-    std::vector<math::Vec3> scale_offsets_;
-    std::vector<math::Vec3> scale_velocities_;
-    std::vector<float> stiffness_offsets_;
-    std::vector<float> stiffness_velocities_;
+    // An offset (output - target) of one channel and its velocity.
+    template <class Value_>
+    struct Offset {
+        Value_ value{};
+        Value_ velocity{};
+    };
+    // Every channel of one joint: the update reads and writes them together, so they sit together.
+    struct JointOffset {
+        Offset<math::Vec3> translation;
+        Offset<math::Vec3> rotation; // rotation vectors: output = exp(offset) * target
+        Offset<math::Vec3> scale;
+        Offset<float> stiffness;
+    };
+
+    std::vector<JointOffset> offsets_; // per joint
     Pose last_output_;
     Pose previous_output_;
     float last_seconds_ = 0.0f; // time between previous_output_ and last_output_

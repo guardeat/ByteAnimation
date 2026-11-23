@@ -17,46 +17,52 @@
 
 #include <bytee/anim/clip.hpp>
 #include <bytee/anim/error.hpp>
+#include <bytee/anim/ids.hpp>
+#include <bytee/anim/program.hpp>
 #include <bytee/anim/skeleton.hpp>
 #include <bytee/math/vec.hpp>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace bytee::anim {
 
+namespace detail {
+struct MotionGraph;
+} // namespace detail
+
 class MotionBuilder;
-class Program;
 
 // Samples per blend space (weights are computed in a fixed-size scratch buffer of the program state).
 inline constexpr std::size_t k_max_blend_samples = 64;
 
-// A named float parameter of the program (blend weights read it, clamped to [0, 1]).
-struct Param {
-    std::uint16_t index = 0;
+// A blend or layer weight: a constant in [0, 1], or a parameter (clamped to [0, 1] when evaluated). It converts
+// implicitly from both on purpose: `blend(a, b, 0.5f)` and `blend(a, b, speed)` read like the math they describe.
+class Weight {
+private:
+    float constant_ = 1.0f;
+    std::optional<Param> param_;
+
+public:
+    constexpr Weight(float constant) noexcept
+        : constant_(constant) {}
+    constexpr Weight(Param param) noexcept
+        : param_(param) {}
+
+    [[nodiscard]] constexpr float constant() const noexcept { return constant_; }
+    [[nodiscard]] constexpr std::optional<Param> param() const noexcept { return param_; }
 };
 
-// Per-joint weights in [0, 1] limiting a blend or additive layer to part of the skeleton.
-struct Mask {
-    std::uint16_t index = 0;
-};
-
-// A blend or layer weight: a constant in [0, 1], or a parameter (clamped to [0, 1] when evaluated).
-struct Weight {
-    float constant = 1.0f;
-    std::optional<Param> param;
-
-    Weight(float value) noexcept // NOLINT: implicit on purpose (`blend(a, b, 0.5f)`)
-        : constant(value) {}
-    Weight(Param parameter) noexcept // NOLINT: implicit on purpose (`blend(a, b, speed)`)
-        : param(parameter) {}
+struct ClipOptions {
+    float speed = 1.0f; // playback rate; negative plays backwards
+    Wrap wrap = Wrap::Loop;
+    float start_time = 0.0f; // seconds, where the clip starts (and restarts on ProgramState::reset)
 };
 
 struct BlendSpaceOptions {
@@ -64,12 +70,6 @@ struct BlendSpaceOptions {
     // weight-blended rate of the clips, and each clip plays at the time of that position (phase from its sync
     // markers, see Clip::phase_at). Synced clips loop; their own start time and wrap options are ignored.
     bool sync = false;
-};
-
-struct ClipOptions {
-    float speed = 1.0f; // playback rate; negative plays backwards
-    Wrap wrap = Wrap::Loop;
-    float start_time = 0.0f; // seconds, where the clip starts (and restarts on ProgramState::reset)
 };
 
 // A node of a MotionBuilder: combine with the builder's functions or the free functions below.
@@ -104,46 +104,15 @@ struct BlendSample2D {
     Motion motion;
 };
 
-namespace detail {
-
-enum class MotionKind : std::uint8_t { Rest, Clip, Blend, Additive, BlendSpace };
-
-// A blend space's parameters and sample positions (1D spaces use y = 0 and no y parameter).
-struct BlendSpaceDesc {
-    std::uint16_t param_x = 0;
-    std::uint16_t param_y = 0xFFFF; // 0xFFFF: 1D
-    std::vector<math::Vec2> positions;
-    bool sync = false;
-    std::vector<std::uint32_t> sample_clip_slots; // compiled programs, synced spaces: the clip slot of each sample
-                                                  // that is a clip node (0xFFFFFFFF: not a clip)
-};
-
-struct MotionNode {
-    MotionKind kind = MotionKind::Rest;
-    std::vector<std::uint32_t> inputs; // blend: a, b; additive: base, layer, reference; blend space: the samples
-    std::uint32_t clip = 0;            // index into the builder's clips
-    ClipOptions clip_options;
-    float weight = 1.0f;
-    std::uint16_t weight_param = 0xFFFF; // 0xFFFF: constant weight
-    std::uint16_t mask = 0xFFFF;         // 0xFFFF: no mask
-    std::uint32_t blend_space = 0;       // index into the builder's blend spaces
-};
-
-} // namespace detail
-
 class MotionBuilder {
 private:
     const Skeleton* skeleton_;
-    std::vector<detail::MotionNode> nodes_;
-    std::vector<const Clip*> clips_;
-    std::vector<std::string> param_names_;
-    std::vector<float> param_defaults_;
-    std::vector<std::vector<float>> masks_;
-    std::vector<detail::BlendSpaceDesc> blend_spaces_;
+    std::unique_ptr<detail::MotionGraph> graph_;
     std::optional<Error> error_; // the first mistake, reported by compile()
 
 public:
     explicit MotionBuilder(const Skeleton& skeleton);
+    ~MotionBuilder();
 
     // Motions point into the builder: it can be neither copied nor moved.
     MotionBuilder(const MotionBuilder&) = delete;
@@ -194,14 +163,15 @@ public:
     [[nodiscard]] Result<Program> compile(Motion output) const;
 
 private:
-    [[nodiscard]] Motion add(const detail::MotionNode& node);
     [[nodiscard]] bool owns(Motion motion) const noexcept { return motion.builder_ == this; }
-    [[nodiscard]] std::uint32_t node_of(Motion motion) const noexcept { return motion.node_; }
+    // The node just recorded, as a motion.
+    [[nodiscard]] Motion added();
+    [[nodiscard]] Motion add_blend_space(Param x, std::optional<Param> y, std::span<const BlendSample2D> samples,
+                                         BlendSpaceOptions options);
     void fail(Error error);
-    [[nodiscard]] bool check_weight(const Weight& weight, std::string_view where);
-    [[nodiscard]] bool check_mask(std::optional<Mask> mask, std::string_view where);
-    [[nodiscard]] Motion add_blend_space(Param x, std::optional<Param> y, std::span<const math::Vec2> positions,
-                                         std::span<const Motion> motions, BlendSpaceOptions options);
+    void check_param(Param param, std::string_view where);
+    void check_weight(const Weight& weight, std::string_view where);
+    void check_mask(std::optional<Mask> mask, std::string_view where);
 };
 
 // Free-function forms: `blend(walk, run, speed)` reads like the math it describes.
@@ -209,6 +179,3 @@ private:
 [[nodiscard]] Motion additive(Motion base, Motion layer, Weight weight = 1.0f, std::optional<Mask> mask = std::nullopt);
 
 } // namespace bytee::anim
-
-// compile() returns a Program: including motion.hpp is enough to use it.
-#include <bytee/anim/program.hpp>

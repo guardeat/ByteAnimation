@@ -47,6 +47,7 @@ TEST_CASE("A character shows the rest pose until it plays something") {
         CHECK(math::approx_equal(character.pose().local(i), skeleton.rest_pose()[i]));
     }
     CHECK(character.state() == nullptr);
+    CHECK(character.program() == nullptr);
     CHECK(character.events().empty());
 }
 

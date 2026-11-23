@@ -43,37 +43,35 @@ Character::Character(const Skeleton& skeleton, CharacterOptions options)
         BYTEE_ANIM_ASSERT(root_joint_.has_value(), "root motion joint '{}' is not in the skeleton",
                           options_.root_motion_joint);
     }
-    events_.reserve(64);
+    events_.reserve(k_max_events);
 }
 
 Result<void> Character::play(const Program& program) {
     if (program.skeleton().fingerprint() != skeleton_->fingerprint()) {
         return make_error(ErrorCode::InvalidArgument, "play: the program was compiled for another skeleton");
     }
-    program_ = &program;
-    state_ = std::make_unique<ProgramState>(program);
+    state_.emplace(program);
     clip_weights_.assign(program.clip_count(), 0.0f);
     switched_ = true;
     return {};
 }
 
 Result<void> Character::play(const Clip& clip) {
-    const auto cached = std::ranges::find(clip_program_sources_, &clip);
-    if (cached != clip_program_sources_.end()) {
-        return play(*clip_programs_[static_cast<std::size_t>(cached - clip_program_sources_.begin())]);
+    const auto cached = std::ranges::find(clip_programs_, &clip, &ClipProgram::clip);
+    if (cached != clip_programs_.end()) {
+        return play(*cached->program);
     }
     MotionBuilder builder{*skeleton_};
     Result<Program> compiled = builder.compile(builder.clip(clip));
     if (!compiled) {
         return std::unexpected{std::move(compiled.error())};
     }
-    clip_programs_.push_back(std::make_unique<Program>(*std::move(compiled)));
-    clip_program_sources_.push_back(&clip);
-    return play(*clip_programs_.back());
+    clip_programs_.push_back({.clip = &clip, .program = std::make_unique<Program>(*std::move(compiled))});
+    return play(*clip_programs_.back().program);
 }
 
 bool Character::set(std::string_view param, float value) noexcept {
-    bool found = state_ != nullptr && state_->set(param, value);
+    bool found = state_ && state_->set(param, value);
     for (Layer& layer : layers_) {
         found = layer.state->set(param, value) || found;
     }
@@ -89,7 +87,7 @@ Result<Character::LayerId> Character::add_layer(std::string name, const Program&
         return make_error(ErrorCode::InvalidArgument, "layer '{}': mask has {} weights, the skeleton {} joints", name,
                           options.mask.size(), skeleton_->joint_count());
     }
-    layers_.push_back({std::move(name), &program, std::make_unique<ProgramState>(program), std::move(options)});
+    layers_.push_back({std::move(name), std::make_unique<ProgramState>(program), std::move(options)});
     return layers_.size() - 1;
 }
 
@@ -107,21 +105,33 @@ void Character::update(float seconds) noexcept {
     const float clip_seconds = seconds * playback_rate_;
     events_.clear();
     root_motion_ = {};
-
-    // The base motion.
-    if (state_ != nullptr) {
-        state_->update(clip_seconds);
-        state_->evaluate(pose_);
-        if (root_joint_) {
-            const JointDelta delta = state_->joint_delta(*root_joint_);
-            root_motion_ = {delta.translation, delta.rotation};
-        }
-        collect_events();
-    } else {
-        pose_.reset_to_rest(*skeleton_);
+    update_base(clip_seconds);
+    update_layers(clip_seconds);
+    extract_root_motion();
+    // play() switches at once; the jump fades.
+    if (switched_) {
+        inertia_.transition(pose_, options_.halflife);
+        switched_ = false;
     }
+    inertia_.update(pose_, seconds);
+}
 
-    // Layers, in order: blend toward them or add their difference from the rest pose.
+void Character::update_base(float clip_seconds) noexcept {
+    if (!state_) {
+        pose_.reset_to_rest(*skeleton_);
+        return;
+    }
+    state_->update(clip_seconds);
+    state_->evaluate(pose_);
+    if (root_joint_) {
+        const JointDelta delta = state_->joint_delta(*root_joint_);
+        root_motion_ = {delta.translation, delta.rotation};
+    }
+    collect_events();
+}
+
+// Layers, in order: blend toward them or add their difference from the rest pose.
+void Character::update_layers(float clip_seconds) noexcept {
     for (Layer& layer : layers_) {
         const float weight = math::saturate(layer.options.weight);
         layer.state->update(clip_seconds);
@@ -135,58 +145,70 @@ void Character::update(float seconds) noexcept {
             blend_poses(pose_, layer_pose_, weight, layer.options.mask, pose_);
         }
     }
-
-    // Root motion leaves the pose: the game moves the character.
-    if (root_joint_ && options_.extract_root_motion) {
-        math::Vec3& translation = pose_.translations()[*root_joint_];
-        const math::Vec3 rest = skeleton_->rest_pose()[*root_joint_].translation;
-        translation.x = rest.x;
-        translation.z = rest.z;
-    }
-
-    // play() switches at once; the jump fades.
-    if (switched_) {
-        inertia_.transition(pose_, options_.halflife);
-        switched_ = false;
-    }
-    inertia_.update(pose_, seconds);
 }
 
-void Character::collect_events() {
-    const Program& program = *program_;
+// Root motion leaves the pose: the game moves the character.
+void Character::extract_root_motion() noexcept {
+    if (!root_joint_ || !options_.extract_root_motion) {
+        return;
+    }
+    math::Vec3& translation = pose_.translations()[*root_joint_];
+    const math::Vec3 rest = skeleton_->rest_pose()[*root_joint_].translation;
+    translation.x = rest.x;
+    translation.z = rest.z;
+}
+
+// Events come from the clips above the weight threshold, or from the heaviest clip when none is (no double footsteps
+// in a 50/50 blend).
+void Character::collect_events() noexcept {
     state_->clip_weights(clip_weights_);
     const auto heaviest = std::ranges::max_element(clip_weights_);
-    const bool any_above = heaviest != clip_weights_.end() && *heaviest > options_.event_weight_threshold;
-    for (std::size_t slot = 0; slot < program.clip_count(); ++slot) {
+    if (heaviest == clip_weights_.end()) {
+        return;
+    }
+    const auto heaviest_slot = static_cast<std::size_t>(heaviest - clip_weights_.begin());
+    const float threshold = options_.event_weight_threshold;
+    const bool any_above = *heaviest > threshold;
+    for (std::size_t slot = 0; slot < clip_weights_.size(); ++slot) {
         const float weight = clip_weights_[slot];
-        const bool reports =
-            any_above ? weight > options_.event_weight_threshold
-                      : (heaviest != clip_weights_.end() && &clip_weights_[slot] == &*heaviest && weight > 0.0f);
-        if (!reports) {
-            continue;
+        if (any_above ? weight > threshold : (slot == heaviest_slot && weight > 0.0f)) {
+            collect_clip_events(slot, weight);
         }
-        const Clip& clip = program.clip(slot);
-        const float time = state_->clip_time(slot);
-        const float advance = state_->clip_advance(slot);
-        const Wrap wrap = Wrap::Loop; // clamped clips simply stop advancing at their ends
-        for (const ClipEvent& event : clip.events()) {
-            if (events_.size() < events_.capacity() && crossed(event.time, time, advance, clip.duration(), wrap)) {
-                events_.push_back(
-                    {.kind = CharacterEventKind::Clip, .name = event.name, .clip = &clip, .weight = weight});
-            }
+    }
+}
+
+void Character::collect_clip_events(std::size_t slot, float weight) noexcept {
+    const Clip& clip = state_->program().clip(slot);
+    const float time = state_->clip_time(slot);
+    const float advance = state_->clip_advance(slot);
+    const Wrap wrap = Wrap::Loop; // clamped clips simply stop advancing at their ends
+    const auto was_crossed = [&](float moment) { return crossed(moment, time, advance, clip.duration(), wrap); };
+    const CharacterEvent from_clip{.clip = &clip, .weight = weight};
+    for (const ClipEvent& event : clip.events()) {
+        if (was_crossed(event.time)) {
+            CharacterEvent reported = from_clip;
+            reported.kind = CharacterEventKind::Clip;
+            reported.name = event.name;
+            report(reported);
         }
-        for (const Contact& contact : clip.contacts()) {
-            if (events_.size() < events_.capacity() && crossed(contact.start, time, advance, clip.duration(), wrap)) {
-                events_.push_back({.kind = CharacterEventKind::ContactBegin,
-                                   .joint = contact.joint,
-                                   .clip = &clip,
-                                   .weight = weight});
-            }
-            if (events_.size() < events_.capacity() && crossed(contact.end, time, advance, clip.duration(), wrap)) {
-                events_.push_back(
-                    {.kind = CharacterEventKind::ContactEnd, .joint = contact.joint, .clip = &clip, .weight = weight});
-            }
+    }
+    for (const Contact& contact : clip.contacts()) {
+        CharacterEvent reported = from_clip;
+        reported.joint = contact.joint;
+        if (was_crossed(contact.start)) {
+            reported.kind = CharacterEventKind::ContactBegin;
+            report(reported);
         }
+        if (was_crossed(contact.end)) {
+            reported.kind = CharacterEventKind::ContactEnd;
+            report(reported);
+        }
+    }
+}
+
+void Character::report(const CharacterEvent& event) noexcept {
+    if (events_.size() < k_max_events) {
+        events_.push_back(event);
     }
 }
 

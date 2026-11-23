@@ -8,6 +8,7 @@
 #include <bytee/anim/config.hpp>
 #include <bytee/anim/contacts.hpp>
 #include <bytee/anim/error.hpp>
+#include <bytee/anim/ids.hpp>
 #include <bytee/anim/inertializer.hpp>
 #include <bytee/anim/motion.hpp>
 #include <bytee/anim/pose.hpp>

@@ -11,12 +11,12 @@ namespace {
 
 // Critically damped decay of `offset` toward 0 with velocity `velocity` over `seconds` (exact, so any frame rate
 // gives the same curve). `damping` = 2 ln 2 / halflife: half of a resting offset is gone after `halflife`.
-template <class Value_>
-void decay(Value_& offset, Value_& velocity, float damping, float seconds) noexcept {
-    const Value_ j = velocity + offset * damping;
+template <class Offset_>
+void decay(Offset_& offset, float damping, float seconds) noexcept {
+    const auto j = offset.velocity + offset.value * damping;
     const float e = std::exp(-damping * seconds);
-    offset = (offset + j * seconds) * e;
-    velocity = (velocity - j * (damping * seconds)) * e;
+    offset.value = (offset.value + j * seconds) * e;
+    offset.velocity = (offset.velocity - j * (damping * seconds)) * e;
 }
 
 [[nodiscard]] float damping_of(float halflife) noexcept {
@@ -26,19 +26,12 @@ void decay(Value_& offset, Value_& velocity, float damping, float seconds) noexc
 } // namespace
 
 Inertializer::Inertializer(const Skeleton& skeleton)
-    : translation_offsets_(skeleton.joint_count())
-    , translation_velocities_(skeleton.joint_count())
-    , rotation_offsets_(skeleton.joint_count())
-    , rotation_velocities_(skeleton.joint_count())
-    , scale_offsets_(skeleton.joint_count())
-    , scale_velocities_(skeleton.joint_count())
-    , stiffness_offsets_(skeleton.joint_count())
-    , stiffness_velocities_(skeleton.joint_count())
+    : offsets_(skeleton.joint_count())
     , last_output_(skeleton)
     , previous_output_(skeleton) {}
 
 void Inertializer::transition(const Pose& target, float halflife) noexcept {
-    const std::size_t count = translation_offsets_.size();
+    const std::size_t count = offsets_.size();
     BYTEE_ANIM_ASSERT(target.joint_count() == count, "pose has {} joints, inertializer {}", target.joint_count(),
                       count);
     BYTEE_ANIM_ASSERT(halflife > 0.0f, "inertialization halflife {} is not positive", halflife);
@@ -68,28 +61,27 @@ void Inertializer::transition(const Pose& target, float halflife) noexcept {
         const math::Vec3 scale_now = last_output_.scales()[i] + scale_velocity * ahead;
         const float stiffness_now = last_output_.stiffness()[i] + stiffness_velocity * ahead;
 
-        translation_offsets_[i] = translation_now - target.translations()[i];
-        rotation_offsets_[i] = math::to_rotation_vector(rotation_now * math::conjugate(target.rotations()[i]));
-        scale_offsets_[i] = scale_now - target.scales()[i];
-        stiffness_offsets_[i] = stiffness_now - target.stiffness()[i];
         // The new motion's own velocity is unknown at the switch: the offset carries the old motion's momentum.
-        translation_velocities_[i] = translation_velocity;
-        rotation_velocities_[i] = angular_velocity;
-        scale_velocities_[i] = scale_velocity;
-        stiffness_velocities_[i] = stiffness_velocity;
+        offsets_[i] = {
+            .translation = {translation_now - target.translations()[i], translation_velocity},
+            .rotation = {math::to_rotation_vector(rotation_now * math::conjugate(target.rotations()[i])),
+                         angular_velocity},
+            .scale = {scale_now - target.scales()[i], scale_velocity},
+            .stiffness = {stiffness_now - target.stiffness()[i], stiffness_velocity},
+        };
     }
 }
 
 void Inertializer::update(Pose& pose, float seconds) noexcept {
-    const std::size_t count = translation_offsets_.size();
+    const std::size_t count = offsets_.size();
     BYTEE_ANIM_ASSERT(pose.joint_count() == count, "pose has {} joints, inertializer {}", pose.joint_count(), count);
     if (!fresh_) {
         const float damping = damping_of(halflife_);
-        for (std::size_t i = 0; i < count; ++i) {
-            decay(translation_offsets_[i], translation_velocities_[i], damping, seconds);
-            decay(rotation_offsets_[i], rotation_velocities_[i], damping, seconds);
-            decay(scale_offsets_[i], scale_velocities_[i], damping, seconds);
-            decay(stiffness_offsets_[i], stiffness_velocities_[i], damping, seconds);
+        for (JointOffset& offset : offsets_) {
+            decay(offset.translation, damping, seconds);
+            decay(offset.rotation, damping, seconds);
+            decay(offset.scale, damping, seconds);
+            decay(offset.stiffness, damping, seconds);
         }
     }
     fresh_ = false;
@@ -99,10 +91,11 @@ void Inertializer::update(Pose& pose, float seconds) noexcept {
     const std::span<math::Vec3> scales = pose.scales();
     const std::span<float> stiffness = pose.stiffness();
     for (std::size_t i = 0; i < count; ++i) {
-        translations[i] += translation_offsets_[i];
-        rotations[i] = math::normalize(math::from_rotation_vector(rotation_offsets_[i]) * rotations[i]);
-        scales[i] += scale_offsets_[i];
-        stiffness[i] = math::saturate(stiffness[i] + stiffness_offsets_[i]);
+        const JointOffset& offset = offsets_[i];
+        translations[i] += offset.translation.value;
+        rotations[i] = math::normalize(math::from_rotation_vector(offset.rotation.value) * rotations[i]);
+        scales[i] += offset.scale.value;
+        stiffness[i] = math::saturate(stiffness[i] + offset.stiffness.value);
     }
 
     // Record the output (swap keeps both buffers allocated; the copy reuses the capacity).
@@ -113,29 +106,19 @@ void Inertializer::update(Pose& pose, float seconds) noexcept {
 }
 
 void Inertializer::reset() noexcept {
-    std::ranges::fill(translation_offsets_, math::Vec3{});
-    std::ranges::fill(translation_velocities_, math::Vec3{});
-    std::ranges::fill(rotation_offsets_, math::Vec3{});
-    std::ranges::fill(rotation_velocities_, math::Vec3{});
-    std::ranges::fill(scale_offsets_, math::Vec3{});
-    std::ranges::fill(scale_velocities_, math::Vec3{});
-    std::ranges::fill(stiffness_offsets_, 0.0f);
-    std::ranges::fill(stiffness_velocities_, 0.0f);
+    std::ranges::fill(offsets_, JointOffset{});
     history_ = 0;
     fresh_ = false;
 }
 
 bool Inertializer::is_active() const noexcept {
     constexpr float k_noticeable = 1e-5f;
-    for (std::size_t i = 0; i < translation_offsets_.size(); ++i) {
-        if (math::length_squared(translation_offsets_[i]) > k_noticeable * k_noticeable ||
-            math::length_squared(rotation_offsets_[i]) > k_noticeable * k_noticeable ||
-            math::length_squared(scale_offsets_[i]) > k_noticeable * k_noticeable ||
-            math::abs(stiffness_offsets_[i]) > k_noticeable) {
-            return true;
-        }
-    }
-    return false;
+    return std::ranges::any_of(offsets_, [](const JointOffset& offset) {
+        return math::length_squared(offset.translation.value) > k_noticeable * k_noticeable ||
+               math::length_squared(offset.rotation.value) > k_noticeable * k_noticeable ||
+               math::length_squared(offset.scale.value) > k_noticeable * k_noticeable ||
+               math::abs(offset.stiffness.value) > k_noticeable;
+    });
 }
 
 } // namespace bytee::anim
