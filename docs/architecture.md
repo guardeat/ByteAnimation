@@ -44,7 +44,7 @@ include/bytee/anim/          public API (one concept per header)
   goals.hpp             Goal (two-bone, look-at, foot placement), Goals set, GroundQuery
   character.hpp         Character: play, layers, events, root motion
   archive.hpp           runtime file format: save / load skeletons and clips, file helpers
-  detail/               internal types public classes need by value (clip channels, clip clocks, slot ranges)
+  detail/               internal types public classes need by value (clip channels)
 importer/
   include/bytee/anim/gltf.hpp   import_gltf → GltfAsset { skeleton, skins, clips }
 physics/
@@ -58,6 +58,8 @@ src/                    implementations, plus private headers:
   compiler.hpp          motion graph → ProgramData
   program_data.hpp      a Program's instructions and tables
   program_interpreter.hpp + program_lanes.hpp   the one instruction loop and its lanes
+  program_state_data.hpp + clip_clocks.hpp + slot_range.hpp   what a ProgramState holds behind its pointer
+  wrap.hpp              wrapping a looping quantity (clip time, phase, cycle) into its period
   blend_space_weights.hpp                        gradient band weights
 tests/                  doctest unit tests and death tests
 benchmarks/             micro-benchmarks
@@ -87,11 +89,15 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
 - Storage (SoA): parents, names, rest pose (local transforms), plus a name index sorted by name for
   allocation-free `find_joint(std::string_view)`.
 - Queries: `joint_count()`, `parent(i)`, `name(i)`, `find_joint(name)` → `std::optional<JointIndex>`, `rest_pose()`,
-  `parents()`, `is_ancestor(ancestor, joint)`, `subtree_end(joint)`. Depth-first order makes every subtree the
+  `parents()`, `is_root(joint)`, `is_ancestor(ancestor, joint)`, `subtree_end(joint)`. Depth-first order makes every subtree the
   contiguous range `[joint, subtree_end(joint))`: subtree updates are one loop and `is_ancestor` is O(1).
 - Immutable and movable; copyable (explicit sharing by reference is the norm, copies are allowed for tools).
+- `SkeletonBuilder::build` validates everything a skeleton holds, once: names, parents, cycles and rest transforms
+  (finite, non-zero rotation; rotations are stored normalized), so anything it builds saves and loads back.
 - `fingerprint()`: FNV-1a hash of the joint names and parents (not the rest pose). Clips record the fingerprint of
-  their skeleton, and loading a clip for a different skeleton fails.
+  their skeleton. **One rule** decides whether a clip or program belongs to a skeleton: `Clip::is_for(skeleton)`
+  (fingerprint and joint count) and `Program::is_for(skeleton)`. Functions returning `Result` report a mismatch as
+  an error (`InvalidArgument`; `InvalidData` when loading a clip); functions without one assert.
 
 ## 5. Pose
 - `Pose(skeleton)` allocates one entry per joint and starts at the rest pose with stiffness 1. After that it never
@@ -189,8 +195,8 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
 - **One interpreter** runs the instructions with a *lane* that gives them meaning: poses (`evaluate`), one joint's
   movement (`joint_delta`) and clip slot weights (`clip_weights`). A new node type is one instruction plus one
   function per lane. A blend space blends its first two weighted samples straight into the result (no pose copy).
-- **Run** with a `ProgramState{program}` per character (parameters, `detail::ClipClocks` for clip times, advances
-  and synced cycles, one preallocated stack per lane): clip times and parameter values, plus `stack_depth` poses
+- **Run** with a `ProgramState{program}` per character (behind one pointer, private to the library: parameters,
+  `ClipClocks` for clip times, advances and synced cycles, one preallocated stack per lane; copyable, deep): clip times and parameter values, plus `stack_depth` poses
   allocated once. `set(param | name, value)`, `update(seconds)` advances every clip by its speed and wraps it,
   `evaluate(pose)` runs the instructions without allocating, `set_clip_time`, `reset`, `blend_space_weights`
   (for tools: the current weights of a blend space).
@@ -229,9 +235,10 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   `in_contact(joint, time)`, and `with_contacts(contacts, markers)` (a validated copy).
 - **Detection** (`contacts.hpp`), from the clip's own motion in model space, relative to each joint's motion and the
   character's size (a fox in centimeters, a human in meters, no tuning):
-  - `find_feet`: non-root joints carrying at most a tenth of the skeleton whose lowest point is within 15% of the
-    character's height of the lowest such joint (a fox's front legs end at the wrist); of a grounded chain the joint
-    highest up is kept.
+  - `find_feet(skeleton, clip, FootOptions)`: non-root joints carrying at most `max_subtree_fraction` (a tenth) of
+    the skeleton whose lowest point is within `ground_tolerance` (15%) of the character's height of the lowest such
+    joint (a fox's front legs end at the wrist); of a grounded chain the joint highest up is kept.
+    `ContactOptions::feet` passes the options through `annotate_contacts`.
   - `detect_contacts`: in contact below `min + 0.25 × (vertical range)` of the joint over the clip, debounced.
     Height only: most game clips are animated in place, where a planted foot slides backwards at walking speed.
     Runs over the loop seam merge into one wrapping contact.

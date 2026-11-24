@@ -5,8 +5,8 @@
 
 #include "program_data.hpp"
 #include "program_interpreter.hpp"
+#include "slot_range.hpp"
 
-#include <bytee/anim/detail/slot_range.hpp>
 #include <bytee/anim/pose.hpp>
 #include <bytee/anim/program.hpp>
 #include <bytee/math/quat.hpp>

@@ -114,7 +114,10 @@ TEST_CASE("Two ragdolls far apart in one world fall independently, as each would
     const Vec3 hips_b = hips_in_world(skeleton, b, right);
     CHECK(hips_a.y < 0.6f); // both fell from 1.5 m to the ground
     CHECK(hips_b.y < 0.6f);
-    CHECK(hips_b.z < hips_a.z - 0.1f); // b was pushed backward, a was not
+    // b was pushed backward at the head: its head lands well behind where it stood. (Not compared with a, which
+    // falls in whatever direction float noise tips it; and a body falling backward slides its hips forward.)
+    const Vec3 head_b = bytee::tests::joint_in_world(skeleton, b, right, joint(skeleton, "head"));
+    CHECK(head_b.z < right.translation.z - 0.2f);
     // Separate islands: a moved exactly as the same ragdoll alone in a world (same inputs, deterministic steps).
     constexpr float k_same = 1e-4f; // meters; float noise only
     CHECK(math::approx_equal(hips_a, hips_in_world(skeleton, lone, left), k_same));

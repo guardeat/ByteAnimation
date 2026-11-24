@@ -1,3 +1,5 @@
+#include "wrap.hpp"
+
 #include <bytee/anim/clip.hpp>
 
 #include <algorithm>
@@ -70,12 +72,7 @@ float Clip::wrap_time(float time, Wrap wrap) const noexcept {
     if (duration_ <= 0.0f) {
         return 0.0f;
     }
-    float wrapped = std::fmod(time, duration_);
-    if (wrapped < 0.0f) {
-        wrapped += duration_;
-    }
-    // Adding the duration to a tiny negative remainder can round up to the duration itself.
-    return wrapped < duration_ ? wrapped : 0.0f;
+    return detail::wrap(time, duration_);
 }
 
 void Clip::sample(float time, Pose& pose, Wrap wrap) const noexcept {

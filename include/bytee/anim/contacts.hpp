@@ -17,21 +17,33 @@
 
 namespace bytee::anim {
 
+// How find_feet recognizes the joints that reach the ground.
+struct FootOptions {
+    float sample_rate = 30.0f;         // analysis samples per second
+    float ground_tolerance = 0.15f;    // a foot's lowest point is within this fraction of the character's height of
+                                       // the lowest point of all candidates
+    float max_subtree_fraction = 0.1f; // joints carrying more of the skeleton than this (hips, root nodes) are not feet
+};
+
 struct ContactOptions {
     float sample_rate = 60.0f;      // analysis samples per second
     float height_tolerance = 0.25f; // in contact below min + tolerance * (the joint's vertical range over the clip)
+    FootOptions feet;               // annotate_contacts: which joints are feet
 };
 
-// The joints that reach the ground in `clip`: their lowest point is within 15% of the character's height of the
-// lowest point of all candidate joints (a fox's front legs end at the wrist, a little above the ground). Of a chain
-// touching the ground (foot and toe), the joint highest up the chain is kept; roots and joints carrying more than a
-// tenth of the skeleton (hips, a root node at the origin) are never feet. In skeleton order.
-[[nodiscard]] std::vector<JointIndex> find_feet(const Skeleton& skeleton, const Clip& clip);
+// The joints that reach the ground in `clip`: their lowest point is within `ground_tolerance` (15%) of the character's
+// height of the lowest point of all candidate joints (a fox's front legs end at the wrist, a little above the ground).
+// Of a chain touching the ground (foot and toe), the joint highest up the chain is kept; roots and joints carrying
+// more than `max_subtree_fraction` (a tenth) of the skeleton (hips, a root node at the origin) are never feet. In
+// skeleton order. `clip` is for `skeleton` (Clip::is_for; asserted).
+[[nodiscard]] std::vector<JointIndex> find_feet(const Skeleton& skeleton, const Clip& clip,
+                                                const FootOptions& options = {});
 
 // The contact intervals of `joints` in `clip`: near the joint's lowest height, debounced (single-sample gaps closed,
 // single-sample contacts dropped). Height only: most game clips are animated in place, where a planted foot slides
 // backwards at walking speed, so horizontal speed says nothing. An interval touching both ends of the clip becomes
-// one wrapping contact (looping). A joint that keeps its height is in contact throughout.
+// one wrapping contact (looping). A joint that keeps its height is in contact throughout. `clip` is for `skeleton`
+// (asserted).
 [[nodiscard]] std::vector<Contact> detect_contacts(const Skeleton& skeleton, const Clip& clip,
                                                    std::span<const JointIndex> joints,
                                                    const ContactOptions& options = {});

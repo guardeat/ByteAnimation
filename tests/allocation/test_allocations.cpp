@@ -15,6 +15,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -46,15 +47,25 @@ TEST_CASE("The counting allocator sees every kind of new") {
     struct alignas(64) Wide {
         float values[16];
     };
-    const std::size_t count = allocations_of([] {
-        const auto single = std::make_unique<int>(1);
-        const auto array = std::make_unique<int[]>(3);
-        const auto wide = std::make_unique<Wide>();
-        const std::unique_ptr<int> nothrow{new (std::nothrow) int{2}};
-        std::vector<float> grown;
+    // The objects escape through `keep`: an optimizer may remove a new / delete pair whose memory is never observed,
+    // which would hide the replacement instead of testing it.
+    std::vector<const void*> keep;
+    keep.reserve(8);
+    std::unique_ptr<int> single;
+    std::unique_ptr<int[]> array;
+    std::unique_ptr<Wide> wide;
+    std::unique_ptr<int> nothrow;
+    std::vector<float> grown;
+    const std::size_t count = allocations_of([&] {
+        single = std::make_unique<int>(1);
+        array = std::make_unique<int[]>(3);
+        wide = std::make_unique<Wide>();
+        nothrow.reset(new (std::nothrow) int{2});
         grown.reserve(100);
     });
+    keep.insert(keep.end(), {single.get(), array.get(), wide.get(), nothrow.get(), grown.data()});
     CHECK(count == 5);
+    CHECK(std::ranges::none_of(keep, [](const void* pointer) { return pointer == nullptr; }));
 }
 
 TEST_CASE("Character::update allocates nothing: blend space, masked blend, layer, root motion, events, goals, fades") {

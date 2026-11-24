@@ -23,8 +23,6 @@
 
 namespace bytee::anim {
 
-namespace math = bytee::math;
-
 using JointIndex = std::uint16_t;
 
 // The parent of root joints.
@@ -58,6 +56,7 @@ public:
         BYTEE_ANIM_ASSERT(joint < parents_.size(), "joint {} out of range [0, {})", joint, parents_.size());
         return parents_[joint];
     }
+    [[nodiscard]] bool is_root(JointIndex joint) const noexcept { return parent(joint) == k_no_parent; }
 
     [[nodiscard]] std::string_view name(JointIndex joint) const noexcept {
         BYTEE_ANIM_ASSERT(joint < names_.size(), "joint {} out of range [0, {})", joint, names_.size());
@@ -100,7 +99,8 @@ public:
     [[nodiscard]] std::size_t size() const noexcept { return joints_.size(); }
 
     // The skeleton, sorted parents first (depth-first; siblings and roots keep their order of addition).
-    // ErrorCode::InvalidData for: no joints, more than k_max_joints, empty or duplicate names, unknown parents, cycles.
+    // ErrorCode::InvalidData for: no joints, more than k_max_joints, empty or duplicate names, invalid rest transforms
+    // (not finite, zero rotation), unknown parents, cycles. Rest rotations are normalized.
     [[nodiscard]] Result<Skeleton> build() const;
 };
 

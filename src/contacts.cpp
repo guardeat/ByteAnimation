@@ -37,14 +37,55 @@ Trajectories trajectories(const Skeleton& skeleton, const Clip& clip, float samp
     return result;
 }
 
+// Closes single-sample gaps, then drops single-sample contacts.
+void debounce(std::vector<bool>& touching) {
+    const std::size_t samples = touching.size();
+    for (std::size_t s = 1; s + 1 < samples; ++s) {
+        if (!touching[s] && touching[s - 1] && touching[s + 1]) {
+            touching[s] = true;
+        }
+    }
+    for (std::size_t s = 0; s < samples; ++s) {
+        const bool before = s > 0 && touching[s - 1];
+        const bool after = s + 1 < samples && touching[s + 1];
+        if (touching[s] && !before && !after) {
+            touching[s] = false;
+        }
+    }
+}
+
+// The runs of touching samples as contact intervals of `joint`; a run ending at the clip's end merges with one
+// starting at 0 (a contact over the loop seam).
+std::vector<Contact> contact_runs(JointIndex joint, const std::vector<bool>& touching, float step, float duration) {
+    const std::size_t samples = touching.size();
+    std::vector<Contact> runs;
+    for (std::size_t s = 0; s < samples;) {
+        if (!touching[s]) {
+            ++s;
+            continue;
+        }
+        const std::size_t first = s;
+        while (s < samples && touching[s]) {
+            ++s;
+        }
+        runs.push_back({joint, static_cast<float>(first) * step, std::min(static_cast<float>(s - 1) * step, duration)});
+    }
+    if (runs.size() >= 2 && runs.front().start == 0.0f && touching[samples - 1]) {
+        runs.front().start = runs.back().start;
+        runs.pop_back();
+    }
+    return runs;
+}
+
 } // namespace
 
-std::vector<JointIndex> find_feet(const Skeleton& skeleton, const Clip& clip) {
+std::vector<JointIndex> find_feet(const Skeleton& skeleton, const Clip& clip, const FootOptions& options) {
+    BYTEE_ANIM_ASSERT(clip.is_for(skeleton), "clip '{}' was built for another skeleton", clip.name());
     const std::size_t count = skeleton.joint_count();
     if (count == 0) {
         return {};
     }
-    const Trajectories paths = trajectories(skeleton, clip, 30.0f);
+    const Trajectories paths = trajectories(skeleton, clip, std::max(options.sample_rate, 1.0f));
 
     std::vector<float> lowest(count, std::numeric_limits<float>::max());
     float top = std::numeric_limits<float>::lowest();
@@ -59,11 +100,13 @@ std::vector<JointIndex> find_feet(const Skeleton& skeleton, const Clip& clip) {
     const auto subtree_size = [&](std::size_t joint) {
         return skeleton.subtree_end(static_cast<JointIndex>(joint)) - joint;
     };
-    const std::size_t largest_foot = std::max<std::size_t>(3, count / 10);
+    // At least a foot and toe chain of three joints, even on tiny skeletons.
+    const auto largest_foot =
+        std::max<std::size_t>(3, static_cast<std::size_t>(options.max_subtree_fraction * static_cast<float>(count)));
     std::vector<bool> candidate(count, false);
     float ground = std::numeric_limits<float>::max();
     for (std::size_t j = 0; j < count; ++j) {
-        if (skeleton.parent(static_cast<JointIndex>(j)) != k_no_parent && subtree_size(j) <= largest_foot) {
+        if (!skeleton.is_root(static_cast<JointIndex>(j)) && subtree_size(j) <= largest_foot) {
             ground = std::min(ground, lowest[j]);
         }
     }
@@ -71,14 +114,14 @@ std::vector<JointIndex> find_feet(const Skeleton& skeleton, const Clip& clip) {
     std::vector<JointIndex> feet;
     for (std::size_t j = 0; j < count; ++j) {
         const auto joint = static_cast<JointIndex>(j);
-        const JointIndex parent = skeleton.parent(joint);
-        if (parent == k_no_parent || subtree_size(j) > largest_foot || lowest[j] - ground > 0.15f * height) {
+        if (skeleton.is_root(joint) || subtree_size(j) > largest_foot ||
+            lowest[j] - ground > options.ground_tolerance * height) {
             continue;
         }
         candidate[j] = true;
         // Keep the joint highest up the chain: skip it when an ancestor is already a foot.
         bool ancestor_is_foot = false;
-        for (JointIndex up = parent; up != k_no_parent; up = skeleton.parent(up)) {
+        for (JointIndex up = skeleton.parent(joint); up != k_no_parent; up = skeleton.parent(up)) {
             if (candidate[up]) {
                 ancestor_is_foot = true;
                 break;
@@ -93,6 +136,7 @@ std::vector<JointIndex> find_feet(const Skeleton& skeleton, const Clip& clip) {
 
 std::vector<Contact> detect_contacts(const Skeleton& skeleton, const Clip& clip, std::span<const JointIndex> joints,
                                      const ContactOptions& options) {
+    BYTEE_ANIM_ASSERT(clip.is_for(skeleton), "clip '{}' was built for another skeleton", clip.name());
     std::vector<Contact> contacts;
     if (clip.duration() <= 0.0f || joints.empty()) {
         return contacts;
@@ -114,38 +158,8 @@ std::vector<Contact> detect_contacts(const Skeleton& skeleton, const Clip& clip,
         for (std::size_t s = 0; s < samples; ++s) {
             touching[s] = paths.positions[s * count + joint].y <= height_limit;
         }
-        // Debounce: close single-sample gaps, then drop single-sample contacts.
-        for (std::size_t s = 1; s + 1 < samples; ++s) {
-            if (!touching[s] && touching[s - 1] && touching[s + 1]) {
-                touching[s] = true;
-            }
-        }
-        for (std::size_t s = 0; s < samples; ++s) {
-            const bool before = s > 0 && touching[s - 1];
-            const bool after = s + 1 < samples && touching[s + 1];
-            if (touching[s] && !before && !after) {
-                touching[s] = false;
-            }
-        }
-        // Runs -> intervals.
-        std::vector<Contact> runs;
-        for (std::size_t s = 0; s < samples;) {
-            if (!touching[s]) {
-                ++s;
-                continue;
-            }
-            const std::size_t first = s;
-            while (s < samples && touching[s]) {
-                ++s;
-            }
-            runs.push_back({joint, static_cast<float>(first) * paths.step,
-                            std::min(static_cast<float>(s - 1) * paths.step, clip.duration())});
-        }
-        // A contact over the loop seam: merge the last run (ending at the end) with the first (starting at 0).
-        if (runs.size() >= 2 && runs.front().start == 0.0f && touching[samples - 1]) {
-            runs.front().start = runs.back().start;
-            runs.pop_back();
-        }
+        debounce(touching);
+        const std::vector<Contact> runs = contact_runs(joint, touching, paths.step, clip.duration());
         contacts.insert(contacts.end(), runs.begin(), runs.end());
     }
     return contacts;
@@ -164,10 +178,10 @@ std::vector<float> sync_markers_from(std::span<const Contact> contacts, JointInd
 }
 
 Result<Clip> annotate_contacts(const Skeleton& skeleton, const Clip& clip, const ContactOptions& options) {
-    if (clip.skeleton_fingerprint() != skeleton.fingerprint()) {
+    if (!clip.is_for(skeleton)) {
         return make_error(ErrorCode::InvalidArgument, "clip '{}' was built for another skeleton", clip.name());
     }
-    const std::vector<JointIndex> feet = find_feet(skeleton, clip);
+    const std::vector<JointIndex> feet = find_feet(skeleton, clip, options.feet);
     std::vector<Contact> contacts = detect_contacts(skeleton, clip, feet, options);
     std::vector<float> markers;
     for (const JointIndex foot : feet) {

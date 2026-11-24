@@ -122,16 +122,16 @@ public:
 
     // Plays `program` from its start; the jump from the current pose fades out. ErrorCode::InvalidArgument for a
     // program of another skeleton.
-    Result<void> play(const Program& program);
+    [[nodiscard]] Result<void> play(const Program& program);
     // Plays `clip` (built for this skeleton) the same way; compiled once per clip and kept.
-    Result<void> play(const Clip& clip);
+    [[nodiscard]] Result<void> play(const Clip& clip);
 
     // Sets a parameter on the playing program and every layer that has it; false when none does.
     bool set(std::string_view param, float value) noexcept;
 
     // Adds a layer over the base motion (in order of addition). ErrorCode::InvalidArgument for a program of another
     // skeleton or a mask of the wrong size.
-    Result<LayerId> add_layer(std::string name, const Program& program, LayerOptions options = {});
+    [[nodiscard]] Result<LayerId> add_layer(std::string name, const Program& program, LayerOptions options = {});
     void set_layer_weight(LayerId layer, float weight) noexcept;
     [[nodiscard]] ProgramState& layer_state(LayerId layer) noexcept;
 

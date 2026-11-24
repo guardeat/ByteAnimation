@@ -12,8 +12,6 @@
 // and clips must outlive it; a state must not outlive its program.
 
 #include <bytee/anim/clip.hpp>
-#include <bytee/anim/detail/clip_clocks.hpp>
-#include <bytee/anim/detail/slot_range.hpp>
 #include <bytee/anim/ids.hpp>
 #include <bytee/anim/pose.hpp>
 #include <bytee/anim/skeleton.hpp>
@@ -43,6 +41,10 @@ public:
     ~Program();
 
     [[nodiscard]] const Skeleton& skeleton() const noexcept;
+    // Whether the program was compiled for `skeleton` (or an identical one).
+    [[nodiscard]] bool is_for(const Skeleton& other) const noexcept {
+        return skeleton().fingerprint() == other.fingerprint();
+    }
 
     [[nodiscard]] std::size_t param_count() const noexcept;
     [[nodiscard]] std::string_view param_name(std::size_t index) const noexcept;
@@ -57,12 +59,12 @@ public:
     // Poses a state keeps for evaluation (the deepest nesting of the motion).
     [[nodiscard]] std::size_t stack_depth() const noexcept;
 
-private:
-    // MotionBuilder::compile creates programs; ProgramState runs their instructions and tables.
-    friend class MotionBuilder;
-    friend class ProgramState;
-    explicit Program(std::unique_ptr<const detail::ProgramData> data) noexcept;
+    // The compiled instructions and tables (an internal type: incomplete outside the library).
     [[nodiscard]] const detail::ProgramData& data() const noexcept { return *data_; }
+
+private:
+    friend class MotionBuilder; // builder -> product: MotionBuilder::compile creates programs
+    explicit Program(std::unique_ptr<const detail::ProgramData> data) noexcept;
 };
 
 // A joint's movement over one update: translation and rotation deltas (in the joint's parent space).
@@ -71,20 +73,23 @@ struct JointDelta {
     math::Quat rotation;
 };
 
+namespace detail {
+struct ProgramStateData;
+} // namespace detail
+
 class ProgramState {
 private:
     const Program* program_;
-    std::vector<float> params_;
-    detail::ClipClocks clocks_;
-    std::vector<float> blend_weights_; // every blend space's sample weights, refreshed while the program runs
-    // The program's stack, one per kind of result (evaluate, joint_delta, clip_weights): sized once, reused.
-    std::vector<Pose> pose_stack_;
-    std::vector<JointDelta> delta_stack_;
-    std::vector<detail::SlotRange> slot_stack_;
+    std::unique_ptr<detail::ProgramStateData> data_; // clocks, parameters and the evaluation stacks
 
 public:
     // Clip times at their start, parameters at their initial values. Allocates the pose stack once.
     explicit ProgramState(const Program& program);
+    ProgramState(const ProgramState& other); // the same clocks and parameters, for the same program
+    ProgramState& operator=(const ProgramState& other);
+    ProgramState(ProgramState&&) noexcept;
+    ProgramState& operator=(ProgramState&&) noexcept;
+    ~ProgramState();
 
     [[nodiscard]] const Program& program() const noexcept { return *program_; }
 
@@ -94,19 +99,19 @@ public:
     [[nodiscard]] float get(Param param) const noexcept;
 
     // Seconds into clip `slot` (already wrapped).
-    [[nodiscard]] float clip_time(std::size_t slot) const noexcept { return clocks_.time(slot); }
+    [[nodiscard]] float clip_time(std::size_t slot) const noexcept;
     // Seconds clip `slot` moved during the last update(): signed (backwards playback), loops unwrapped (a 0.4 s clip
     // advanced by 1 s reports 1).
-    [[nodiscard]] float clip_advance(std::size_t slot) const noexcept { return clocks_.advance(slot); }
-    void set_clip_time(std::size_t slot, float seconds) noexcept { clocks_.set_time(slot, seconds); }
+    [[nodiscard]] float clip_advance(std::size_t slot) const noexcept;
+    void set_clip_time(std::size_t slot, float seconds) noexcept;
 
     // Advances every clip by `seconds` times its speed, wrapped by its clip options. Clips of synced blend spaces
     // follow their space's cycle position, which advances at the weight-blended rate of its clips.
     void update(float seconds) noexcept;
 
     // A synced blend space's position in its cycle, [0, 1). Setting it moves its clips there at once.
-    [[nodiscard]] float sync_phase(std::size_t space) const noexcept { return clocks_.cycle(space); }
-    void set_sync_phase(std::size_t space, float cycle) noexcept { clocks_.set_cycle(space, cycle); }
+    [[nodiscard]] float sync_phase(std::size_t space) const noexcept;
+    void set_sync_phase(std::size_t space, float cycle) noexcept;
 
     // Runs the program into `pose` (the program's skeleton joint count; asserted). No allocation.
     void evaluate(Pose& pose) noexcept;

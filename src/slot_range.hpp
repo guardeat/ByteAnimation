@@ -1,6 +1,6 @@
 #pragma once
 
-// SlotRange: a contiguous run of clip slots (internal to ProgramState::clip_weights).
+// Private: SlotRange, a contiguous run of clip slots (for ProgramState::clip_weights).
 
 #include <cstdint>
 

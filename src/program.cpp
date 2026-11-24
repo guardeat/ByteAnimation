@@ -2,6 +2,7 @@
 #include "program_data.hpp"
 #include "program_interpreter.hpp"
 #include "program_lanes.hpp"
+#include "program_state_data.hpp"
 
 #include <bytee/anim/program.hpp>
 
@@ -60,25 +61,65 @@ std::size_t Program::stack_depth() const noexcept {
     return data_->stack_depth;
 }
 
-ProgramState::ProgramState(const Program& program)
-    : program_(&program)
-    , clocks_(program.data())
-    , blend_weights_(program.data().blend_weight_count)
-    , delta_stack_(program.data().stack_depth)
-    , slot_stack_(program.data().stack_depth) {
+detail::ProgramStateData::ProgramStateData(const Program& program)
+    : clocks(program.data())
+    , blend_weights(program.data().blend_weight_count)
+    , delta_stack(program.data().stack_depth)
+    , slot_stack(program.data().stack_depth) {
+    params.reserve(program.data().params.size());
     for (const detail::ParamInfo& param : program.data().params) {
-        params_.push_back(param.initial);
+        params.push_back(param.initial);
     }
-    pose_stack_.reserve(program.data().stack_depth);
+    pose_stack.reserve(program.data().stack_depth);
     for (std::size_t i = 0; i < program.data().stack_depth; ++i) {
-        pose_stack_.emplace_back(program.skeleton());
+        pose_stack.emplace_back(program.skeleton());
     }
 }
 
+ProgramState::ProgramState(const Program& program)
+    : program_(&program)
+    , data_(std::make_unique<detail::ProgramStateData>(program)) {}
+
+ProgramState::ProgramState(const ProgramState& other)
+    : program_(other.program_)
+    , data_(std::make_unique<detail::ProgramStateData>(*other.data_)) {}
+
+ProgramState& ProgramState::operator=(const ProgramState& other) {
+    if (this != &other) {
+        program_ = other.program_;
+        data_ = std::make_unique<detail::ProgramStateData>(*other.data_);
+    }
+    return *this;
+}
+
+ProgramState::ProgramState(ProgramState&&) noexcept = default;
+ProgramState& ProgramState::operator=(ProgramState&&) noexcept = default;
+ProgramState::~ProgramState() = default;
+
+float ProgramState::clip_time(std::size_t slot) const noexcept {
+    return data_->clocks.time(slot);
+}
+
+float ProgramState::clip_advance(std::size_t slot) const noexcept {
+    return data_->clocks.advance(slot);
+}
+
+void ProgramState::set_clip_time(std::size_t slot, float seconds) noexcept {
+    data_->clocks.set_time(slot, seconds);
+}
+
+float ProgramState::sync_phase(std::size_t space) const noexcept {
+    return data_->clocks.cycle(space);
+}
+
+void ProgramState::set_sync_phase(std::size_t space, float cycle) noexcept {
+    data_->clocks.set_cycle(space, cycle);
+}
+
 void ProgramState::set(Param param, float value) noexcept {
-    BYTEE_ANIM_ASSERT(param.index() < params_.size(), "parameter {} out of range [0, {})", param.index(),
-                      params_.size());
-    params_[param.index()] = value;
+    BYTEE_ANIM_ASSERT(param.index() < data_->params.size(), "parameter {} out of range [0, {})", param.index(),
+                      data_->params.size());
+    data_->params[param.index()] = value;
 }
 
 bool ProgramState::set(std::string_view name, float value) noexcept {
@@ -86,29 +127,29 @@ bool ProgramState::set(std::string_view name, float value) noexcept {
     if (!param) {
         return false;
     }
-    params_[param->index()] = value;
+    data_->params[param->index()] = value;
     return true;
 }
 
 float ProgramState::get(Param param) const noexcept {
-    BYTEE_ANIM_ASSERT(param.index() < params_.size(), "parameter {} out of range [0, {})", param.index(),
-                      params_.size());
-    return params_[param.index()];
+    BYTEE_ANIM_ASSERT(param.index() < data_->params.size(), "parameter {} out of range [0, {})", param.index(),
+                      data_->params.size());
+    return data_->params[param.index()];
 }
 
 void ProgramState::update(float seconds) noexcept {
     // Synced spaces advance at the rate their current weights give.
     for (const detail::BlendSpace& space : program_->data().blend_spaces) {
         if (space.sync) {
-            detail::blend_space_weights(space, params_, space.weights_in(std::span{blend_weights_}));
+            detail::blend_space_weights(space, data_->params, space.weights_in(std::span{data_->blend_weights}));
         }
     }
-    clocks_.update(seconds, blend_weights_);
+    data_->clocks.update(seconds, data_->blend_weights);
 }
 
 void ProgramState::reset() noexcept {
-    clocks_.reset();
-    std::ranges::transform(program_->data().params, params_.begin(), &detail::ParamInfo::initial);
+    data_->clocks.reset();
+    std::ranges::transform(program_->data().params, data_->params.begin(), &detail::ParamInfo::initial);
 }
 
 void ProgramState::blend_space_weights(std::size_t index, std::span<float> weights) const noexcept {
@@ -118,18 +159,18 @@ void ProgramState::blend_space_weights(std::size_t index, std::span<float> weigh
     const detail::BlendSpace& space = program.blend_spaces[index];
     BYTEE_ANIM_ASSERT(weights.size() >= space.samples.size(), "{} weights for {} samples", weights.size(),
                       space.samples.size());
-    detail::blend_space_weights(space, params_, weights);
+    detail::blend_space_weights(space, data_->params, weights);
 }
 
 void ProgramState::evaluate(Pose& pose) noexcept {
     const detail::ProgramData& program = program_->data();
     BYTEE_ANIM_ASSERT(pose.joint_count() == program.skeleton->joint_count(), "pose has {} joints, program {}",
                       pose.joint_count(), program.skeleton->joint_count());
-    detail::PoseLane lane{program, clocks_.times()};
+    detail::PoseLane lane{program, data_->clocks.times()};
     [[maybe_unused]] const std::size_t results =
-        detail::Interpreter{program, params_, blend_weights_, lane, std::span{pose_stack_}}.run();
+        detail::Interpreter{program, data_->params, data_->blend_weights, lane, std::span{data_->pose_stack}}.run();
     BYTEE_ANIM_ASSERT(results == 1, "program left {} poses on the stack", results);
-    pose = pose_stack_[0]; // same sizes: copies without allocating
+    pose = data_->pose_stack[0]; // same sizes: copies without allocating
 }
 
 void ProgramState::clip_weights(std::span<float> weights) noexcept {
@@ -137,17 +178,18 @@ void ProgramState::clip_weights(std::span<float> weights) noexcept {
     BYTEE_ANIM_ASSERT(weights.size() >= count, "{} weights for {} clips", weights.size(), count);
     std::fill_n(weights.begin(), count, 0.0f);
     detail::SlotWeightLane lane{weights};
-    detail::Interpreter{program_->data(), params_, blend_weights_, lane, std::span{slot_stack_}}.run();
+    detail::Interpreter{program_->data(), data_->params, data_->blend_weights, lane, std::span{data_->slot_stack}}
+        .run();
 }
 
 JointDelta ProgramState::joint_delta(JointIndex joint) noexcept {
     const detail::ProgramData& program = program_->data();
     BYTEE_ANIM_ASSERT(joint < program.skeleton->joint_count(), "joint {} out of range [0, {})", joint,
                       program.skeleton->joint_count());
-    detail::DeltaLane lane{program, joint, clocks_.times(), clocks_.advances()};
+    detail::DeltaLane lane{program, joint, data_->clocks.times(), data_->clocks.advances()};
     const std::size_t results =
-        detail::Interpreter{program, params_, blend_weights_, lane, std::span{delta_stack_}}.run();
-    return results == 1 ? delta_stack_[0] : JointDelta{};
+        detail::Interpreter{program, data_->params, data_->blend_weights, lane, std::span{data_->delta_stack}}.run();
+    return results == 1 ? data_->delta_stack[0] : JointDelta{};
 }
 
 } // namespace bytee::anim

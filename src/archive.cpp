@@ -199,10 +199,6 @@ Result<Skeleton> load_skeleton(std::span<const std::byte> bytes) {
         if (parent != k_no_parent && parent >= joint) {
             return corrupt("skeleton", "a parent does not come before its child");
         }
-        if (!detail::is_valid_rest(desc.rest)) {
-            return corrupt("skeleton", "invalid rest transform");
-        }
-        desc.rest.rotation = normalize_if_needed(desc.rest.rotation);
         if (parent != k_no_parent) {
             desc.parent = names[parent];
         }
@@ -248,6 +244,7 @@ Result<Clip> load_clip(std::span<const std::byte> bytes, const Skeleton& skeleto
         return corrupt("clip", "invalid duration");
     }
     if (clip.skeleton_fingerprint_ != skeleton.fingerprint() || joint_count != skeleton.joint_count()) {
+        // Clip::is_for's rule, on the header before the channels are read (the clip is not complete yet).
         return make_error(ErrorCode::InvalidData, "clip '{}' was saved for another skeleton", clip.name_);
     }
     const Result<void> channels = detail::for_each_channel(

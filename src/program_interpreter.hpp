@@ -8,8 +8,8 @@
 
 #include "blend_space_weights.hpp"
 #include "program_data.hpp"
+#include "slot_range.hpp"
 
-#include <bytee/anim/detail/slot_range.hpp>
 #include <bytee/math/scalar.hpp>
 
 #include <concepts>

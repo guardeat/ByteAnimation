@@ -8,6 +8,7 @@
 #include <cmath>
 #include <format>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -47,16 +48,9 @@ Mask MotionBuilder::subtree_mask(std::string_view joint, float weight) {
     if (!root) {
         fail(make_error(ErrorCode::InvalidArgument, "mask for unknown joint '{}'", joint).error());
     } else {
-        // Parents come first: a joint is in the subtree when its parent is (or it is the root itself).
-        for (std::size_t i = *root; i < weights.size(); ++i) {
-            const JointIndex parent = skeleton_->parent(static_cast<JointIndex>(i));
-            if (i == *root || (parent != k_no_parent && parent >= *root && weights[parent] > 0.0f)) {
-                weights[i] = 1.0f;
-            }
-        }
-        for (float& value : weights) {
-            value *= weight;
-        }
+        // Subtrees are contiguous ranges of the skeleton.
+        const std::span<float> subtree{weights.data() + *root, skeleton_->subtree_end(*root) - std::size_t{*root}};
+        std::ranges::fill(subtree, weight);
     }
     return mask(weights);
 }
@@ -107,7 +101,7 @@ Motion MotionBuilder::rest() {
 }
 
 Motion MotionBuilder::clip(const Clip& clip, ClipOptions options) {
-    if (clip.skeleton_fingerprint() != skeleton_->fingerprint() || clip.joint_count() != skeleton_->joint_count()) {
+    if (!clip.is_for(*skeleton_)) {
         fail(make_error(ErrorCode::InvalidArgument, "clip '{}' was built for another skeleton", clip.name()).error());
     } else if (!std::isfinite(options.speed) || !std::isfinite(options.start_time)) {
         fail(make_error(ErrorCode::InvalidArgument, "clip '{}' has invalid options", clip.name()).error());

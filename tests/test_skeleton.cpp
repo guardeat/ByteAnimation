@@ -3,10 +3,12 @@
 #include "support/print.hpp"
 #include "support/skeletons.hpp"
 
+#include <bytee/anim/archive.hpp>
 #include <bytee/anim/skeleton.hpp>
 
 #include <doctest/doctest.h>
 
+#include <limits>
 #include <string>
 
 namespace anim = bytee::anim;
@@ -106,6 +108,30 @@ TEST_CASE("build() rejects invalid hierarchies with a clear message") {
         builder.add({.name = "root"}).add({.name = "a", .parent = "b"}).add({.name = "b", .parent = "a"});
         CHECK(build_error(builder).message == "joint 'a' is part of a parent cycle");
     }
+}
+
+TEST_CASE("build() rejects invalid rest transforms and normalizes rest rotations") {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const std::string expected = "joint 'arm' has an invalid rest transform (not finite, or a zero rotation)";
+    {
+        anim::SkeletonBuilder builder;
+        builder.add({.name = "root"}).add({.name = "arm", .parent = "root", .rest = {.translation = {nan, 0, 0}}});
+        CHECK(build_error(builder).message == expected);
+    }
+    {
+        anim::SkeletonBuilder builder;
+        builder.add({.name = "root"}).add({.name = "arm", .parent = "root", .rest = {.rotation = {0, 0, 0, 0}}});
+        CHECK(build_error(builder).message == expected);
+    }
+    // A scaled quaternion is a valid rotation; the skeleton stores it normalized (so save() then load() round-trips).
+    anim::SkeletonBuilder builder;
+    builder.add({.name = "root", .rest = {.rotation = {0, 0, 0, 2}}});
+    const anim::Result<anim::Skeleton> skeleton = builder.build();
+    REQUIRE(skeleton.has_value());
+    CHECK(skeleton->rest_pose()[0].rotation == math::Quat{});
+    const anim::Result<anim::Skeleton> loaded = anim::load_skeleton(anim::save(*skeleton));
+    REQUIRE(loaded.has_value());
+    CHECK(loaded->fingerprint() == skeleton->fingerprint());
 }
 
 TEST_CASE("The joint limit is k_max_joints") {

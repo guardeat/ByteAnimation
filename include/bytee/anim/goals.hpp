@@ -104,7 +104,7 @@ public:
     explicit Goals(const Skeleton& skeleton);
 
     // Adds a goal for this skeleton (joint indices in range; asserted).
-    GoalId add(Goal goal);
+    GoalId add(Goal goal); // the id may be dropped: a goal set up once needs no handle
     // The goal, to update its target or weight (the kind stays the one added).
     [[nodiscard]] Goal& goal(GoalId id) noexcept;
     [[nodiscard]] const Goal& goal(GoalId id) const noexcept;

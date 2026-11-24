@@ -1,4 +1,5 @@
 #include "validation.hpp"
+#include "wrap.hpp"
 
 #include <bytee/anim/clip.hpp>
 
@@ -14,14 +15,6 @@ namespace bytee::anim {
 namespace {
 
 // `phase` wrapped into [0, segments).
-[[nodiscard]] float wrap_phase(float phase, float segments) noexcept {
-    float wrapped = std::fmod(phase, segments);
-    if (wrapped < 0.0f) {
-        wrapped += segments;
-    }
-    return wrapped;
-}
-
 // The segment a wrapped phase lies in (rounding may wrap a phase to exactly `count`: the last segment).
 [[nodiscard]] std::size_t segment_of(float wrapped_phase, std::size_t count) noexcept {
     return std::min(static_cast<std::size_t>(wrapped_phase), count - 1);
@@ -114,7 +107,7 @@ float Clip::time_at_phase(float phase) const noexcept {
     if (duration_ <= 0.0f) {
         return 0.0f;
     }
-    const float wrapped = wrap_phase(phase, static_cast<float>(phase_segments()));
+    const float wrapped = detail::wrap(phase, static_cast<float>(phase_segments()));
     const std::span<const float> markers = annotations_.sync_markers;
     if (markers.empty()) {
         return wrap_time(wrapped * duration_, Wrap::Loop);
@@ -129,7 +122,7 @@ float Clip::segment_duration(float phase) const noexcept {
     if (markers.size() < 2) {
         return duration_; // one segment: the whole loop
     }
-    const float wrapped = wrap_phase(phase, static_cast<float>(markers.size()));
+    const float wrapped = detail::wrap(phase, static_cast<float>(markers.size()));
     const Segment bounds = segment_bounds(markers, duration_, segment_of(wrapped, markers.size()));
     return bounds.end - bounds.start;
 }

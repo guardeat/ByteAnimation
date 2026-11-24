@@ -1,6 +1,8 @@
-#include "program_data.hpp"
+#include "clip_clocks.hpp"
 
-#include <bytee/anim/detail/clip_clocks.hpp>
+#include "program_data.hpp"
+#include "wrap.hpp"
+
 #include <bytee/anim/motion.hpp>
 
 #include <algorithm>
@@ -8,19 +10,6 @@
 #include <cmath>
 
 namespace bytee::anim::detail {
-
-namespace {
-
-// A cycle position wrapped into [0, 1).
-[[nodiscard]] float wrap_cycle(float cycle) noexcept {
-    float wrapped = std::fmod(cycle, 1.0f);
-    if (wrapped < 0.0f) {
-        wrapped += 1.0f;
-    }
-    return wrapped < 1.0f ? wrapped : 0.0f;
-}
-
-} // namespace
 
 ClipClocks::ClipClocks(const ProgramData& program)
     : program_(&program)
@@ -38,7 +27,7 @@ void ClipClocks::set_time(std::size_t slot, float seconds) noexcept {
 
 void ClipClocks::set_cycle(std::size_t space, float cycle) noexcept {
     BYTEE_ANIM_ASSERT(space < cycles_.size(), "blend space {} out of range [0, {})", space, cycles_.size());
-    cycles_[space] = wrap_cycle(cycle);
+    cycles_[space] = detail::wrap(cycle, 1.0f);
     follow_cycle(space);
 }
 
@@ -66,7 +55,7 @@ void ClipClocks::update_synced_space(std::size_t space, float seconds, std::span
     for (std::size_t i = 0; i < samples.size(); ++i) {
         before[i] = samples[i].synced_slot ? times_[*samples[i].synced_slot] : 0.0f;
     }
-    cycles_[space] = wrap_cycle(cycles_[space] + step);
+    cycles_[space] = detail::wrap(cycles_[space] + step, 1.0f);
     follow_cycle(space);
     // Advances: the time difference, unwrapped in the direction the cycle moved (less than one loop per update).
     for (std::size_t i = 0; i < samples.size(); ++i) {

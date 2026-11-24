@@ -16,3 +16,4 @@ CMakeUserPresets.json
 bench
 compile_flags.txt
 .clangd
+.claude/

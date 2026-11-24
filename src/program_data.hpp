@@ -3,8 +3,9 @@
 // What a compiled Program holds: instructions over a stack, clip slots, blend spaces, masks and parameters.
 // Built by the compiler (compiler.hpp), immutable afterwards, read by ProgramState.
 
+#include "slot_range.hpp"
+
 #include <bytee/anim/clip.hpp>
-#include <bytee/anim/detail/slot_range.hpp>
 #include <bytee/anim/ids.hpp>
 #include <bytee/anim/motion.hpp>
 #include <bytee/anim/skeleton.hpp>

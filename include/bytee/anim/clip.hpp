@@ -52,6 +52,10 @@ public:
     // Skeleton::fingerprint() of the skeleton the clip was built for.
     [[nodiscard]] std::uint64_t skeleton_fingerprint() const noexcept { return skeleton_fingerprint_; }
     [[nodiscard]] std::size_t joint_count() const noexcept { return channels_.rotations.interpolation.size(); }
+    // Whether the clip was built for `skeleton` (the one rule every API that takes a clip and a skeleton checks).
+    [[nodiscard]] bool is_for(const Skeleton& skeleton) const noexcept {
+        return skeleton_fingerprint_ == skeleton.fingerprint() && joint_count() == skeleton.joint_count();
+    }
     // Keys over all joints and channels, including the single keys of rest-value channels.
     [[nodiscard]] std::size_t key_count() const noexcept {
         return channels_.translations.times.size() + channels_.rotations.times.size() + channels_.scales.times.size() +

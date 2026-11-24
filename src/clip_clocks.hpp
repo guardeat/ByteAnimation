@@ -1,6 +1,6 @@
 #pragma once
 
-// ClipClocks: the clocks of one program state (internal to ProgramState).
+// Private: ClipClocks, the clocks of one program state (held by ProgramState through its data).
 
 #include <bytee/anim/config.hpp>
 

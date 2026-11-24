@@ -10,11 +10,11 @@ namespace {
 
 // True when looping playback from `time - advance` to `time` (time already wrapped) crosses `moment`: forwards in
 // (start, time], backwards in [time, start). A full loop or more crosses everything.
-[[nodiscard]] bool crossed(float moment, float time, float advance, float duration, Wrap wrap) noexcept {
+[[nodiscard]] bool crossed(float moment, float time, float advance, float duration) noexcept {
     if (advance == 0.0f) {
         return false;
     }
-    if (wrap == Wrap::Clamp || duration <= 0.0f) {
+    if (duration <= 0.0f) { // nothing to loop over
         const float start = time - advance;
         return advance > 0.0f ? (moment > start && moment <= time) : (moment >= time && moment < start);
     }
@@ -48,7 +48,7 @@ Character::Character(const Skeleton& skeleton, CharacterOptions options)
 }
 
 Result<void> Character::play(const Program& program) {
-    if (program.skeleton().fingerprint() != skeleton_->fingerprint()) {
+    if (!program.is_for(*skeleton_)) {
         return make_error(ErrorCode::InvalidArgument, "play: the program was compiled for another skeleton");
     }
     state_.emplace(program);
@@ -80,7 +80,7 @@ bool Character::set(std::string_view param, float value) noexcept {
 }
 
 Result<Character::LayerId> Character::add_layer(std::string name, const Program& program, LayerOptions options) {
-    if (program.skeleton().fingerprint() != skeleton_->fingerprint()) {
+    if (!program.is_for(*skeleton_)) {
         return make_error(ErrorCode::InvalidArgument, "layer '{}': the program was compiled for another skeleton",
                           name);
     }
@@ -183,8 +183,8 @@ void Character::collect_clip_events(std::size_t slot, float weight) noexcept {
     const Clip& clip = state_->program().clip(slot);
     const float time = state_->clip_time(slot);
     const float advance = state_->clip_advance(slot);
-    const Wrap wrap = Wrap::Loop; // clamped clips simply stop advancing at their ends
-    const auto was_crossed = [&](float moment) { return crossed(moment, time, advance, clip.duration(), wrap); };
+    // Clamped clips simply stop advancing at their ends, so every clip crosses its moments as if looping.
+    const auto was_crossed = [&](float moment) { return crossed(moment, time, advance, clip.duration()); };
     const CharacterEvent from_clip{.clip = &clip, .weight = weight};
     for (const ClipEvent& event : clip.events()) {
         if (was_crossed(event.time)) {

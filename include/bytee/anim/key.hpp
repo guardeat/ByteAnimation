@@ -10,8 +10,6 @@
 
 namespace bytee::anim {
 
-namespace math = bytee::math;
-
 template <class Value_>
 struct Key {
     float time = 0.0f; // seconds
