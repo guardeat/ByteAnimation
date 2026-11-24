@@ -1,5 +1,8 @@
 #include "player.hpp"
 
+#include "model_info.hpp"
+#include "skinning.hpp"
+
 #include <bytee/anim/motion.hpp>
 #include <bytee/math/projection.hpp>
 
@@ -22,22 +25,7 @@ constexpr math::Vec4 k_limp{0.20f, 0.45f, 1.00f, 1.0f};
 constexpr math::Vec4 k_stiff{1.00f, 0.55f, 0.10f, 1.0f};
 constexpr math::Vec4 k_planted{0.20f, 0.95f, 0.30f, 1.0f};
 constexpr math::Vec4 k_target{1.00f, 0.90f, 0.10f, 1.0f};
-
-// The first joint whose name contains `part`, ignoring case.
-std::optional<anim::JointIndex> joint_containing(const anim::Skeleton& skeleton, std::string_view part) {
-    const auto lower = [](std::string_view text) {
-        std::string result{text};
-        std::ranges::transform(result, result.begin(),
-                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return result;
-    };
-    for (anim::JointIndex joint = 0; joint < skeleton.joint_count(); ++joint) {
-        if (lower(skeleton.name(joint)).find(part) != std::string::npos) {
-            return joint;
-        }
-    }
-    return std::nullopt;
-}
+constexpr math::Vec4 k_clay{0.80f, 0.62f, 0.48f, 1.0f}; // the mesh (linear)
 
 } // namespace
 
@@ -61,40 +49,6 @@ Player::Player(CharacterModel model)
     center_ = (low + high) * 0.5f;
     meters_per_unit_ = size_ > 10.0f ? 0.01f : 1.0f; // rigs over 10 units tall are in centimeters
     add_look_goal();
-}
-
-// The model's forward in its rest pose, estimated from the skeleton: a head well in front of the body (quadrupeds)
-// points forward; otherwise (bipeds) the toes do — the ground-level leaf joints, from their parents. Models that use
-// neither get +Z, the usual glTF forward.
-math::Vec3 estimate_facing(const anim::Skeleton& skeleton, std::span<const math::Transform> rest,
-                           std::optional<anim::JointIndex> head, float size) {
-    math::Vec3 centroid;
-    float ground = 1e30f;
-    for (const math::Transform& joint : rest) {
-        centroid += joint.translation / static_cast<float>(rest.size());
-        ground = std::min(ground, joint.translation.y);
-    }
-    if (head) {
-        const math::Vec3 ahead = rest[*head].translation - centroid;
-        if (math::length(math::Vec2{ahead.x, ahead.z}) > 0.25f * size) {
-            return math::normalize(math::Vec3{ahead.x, 0.0f, ahead.z});
-        }
-    }
-    std::vector<bool> has_child(skeleton.joint_count(), false);
-    for (anim::JointIndex joint = 0; joint < skeleton.joint_count(); ++joint) {
-        if (skeleton.parent(joint) != anim::k_no_parent) {
-            has_child[skeleton.parent(joint)] = true;
-        }
-    }
-    math::Vec3 toes;
-    for (anim::JointIndex joint = 0; joint < skeleton.joint_count(); ++joint) {
-        const anim::JointIndex parent = skeleton.parent(joint);
-        if (!has_child[joint] && parent != anim::k_no_parent && rest[joint].translation.y - ground < 0.1f * size) {
-            const math::Vec3 toe = rest[joint].translation - rest[parent].translation;
-            toes += math::Vec3{toe.x, 0.0f, toe.z};
-        }
-    }
-    return math::normalize_or(toes, math::axis::z, 1e-3f * size);
 }
 
 // A look-at goal on the head (or the neck), turning from the model's estimated forward.
@@ -187,10 +141,7 @@ void Player::update(float seconds) {
         update_physics(seconds);
     }
     anim::to_model_matrices(model_.asset.skeleton, pose_, model_matrices_);
-    const anim::GltfSkin& skin = model_.asset.skins[0];
-    for (std::size_t j = 0; j < skin.joints.size(); ++j) {
-        joint_matrices_[j] = placed_ * model_matrices_[skin.joints[j]] * skin.inverse_bind_matrices[j];
-    }
+    skin_matrices(model_.asset.skins[0], model_matrices_, placed_, joint_matrices_);
     const std::chrono::duration<double, std::micro> elapsed = std::chrono::steady_clock::now() - start;
     evaluate_microseconds_ = 0.95 * evaluate_microseconds_ + 0.05 * elapsed.count();
 
@@ -269,14 +220,18 @@ void Player::update_lines() {
     }
 }
 
-void show_player(CharacterPass& pass, const Player& player, const OrbitCamera& camera, float aspect) {
+void show_player(ScenePass& pass, MeshId mesh, const Player& player, const OrbitCamera& camera, float aspect) {
     const float cell = std::exp2(std::round(std::log2(player.size() / 4.0f))); // a power of two, about a quarter
-    pass.set_view({.view_projection = math::perspective_reverse_z(0.8f, aspect, player.size() * 0.01f) * camera.view(),
-                   .camera_position = camera.position(),
-                   .cell_size = cell});
-    pass.set_frame(player.joint_matrices(),
-                   player.controls().show_skeleton ? player.lines() : std::span<const LineVertex>{},
-                   player.controls().show_mesh);
+    pass.begin_frame(
+        {.view_projection = math::perspective_reverse_z(0.8f, aspect, player.size() * 0.01f) * camera.view(),
+         .camera_position = camera.position(),
+         .cell_size = cell});
+    if (player.controls().show_mesh) {
+        pass.draw(mesh, player.joint_matrices(), k_clay);
+    }
+    if (player.controls().show_skeleton) {
+        pass.draw_lines(player.lines());
+    }
 }
 
 } // namespace bytee::samples

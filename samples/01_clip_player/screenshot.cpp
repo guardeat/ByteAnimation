@@ -21,7 +21,7 @@ int render_screenshot(const Player& player, const std::string& output, core::Log
         return 1;
     }
     rhi::Device& device = gpu->device;
-    core::Result<CharacterPass> scene = create_character_pass(device, k_format, 1);
+    core::Result<ScenePass> scene = create_scene_pass(device, k_format, 1);
     core::Result<rhi::Texture> target =
         device.create_texture({.extent = {.width = k_extent.width, .height = k_extent.height},
                                .format = k_format,
@@ -31,19 +31,20 @@ int render_screenshot(const Player& player, const std::string& output, core::Log
         logger.error("cannot create the pass: {}", (!scene ? scene.error() : target.error()).message());
         return 1;
     }
-    if (core::Result<void> uploaded = scene->set_character(player.model()); !uploaded) {
-        logger.error("cannot upload '{}': {}", player.model().name, uploaded.error().message());
+    const core::Result<MeshId> mesh = scene->add_mesh(player.model().vertices, player.model().indices);
+    if (!mesh) {
+        logger.error("cannot upload '{}': {}", player.model().name, mesh.error().message());
         return 1;
     }
     const float aspect = static_cast<float>(k_extent.width) / static_cast<float>(k_extent.height);
     OrbitCamera camera;
     camera.frame(player.center(), player.size());
-    show_player(*scene, player, camera, aspect);
+    show_player(*scene, *mesh, player, camera, aspect);
 
     render::RenderGraph graph{device};
     scene->set_target(graph.import_texture(
         "target", *target, {.before = rhi::ResourceState::Undefined, .after = rhi::ResourceState::CopySrc}));
-    graph.add_pass("Character", *scene);
+    graph.add_pass("Scene", *scene);
     if (core::Result<rhi::SyncPoint> executed = graph.execute(); !executed) {
         logger.error("rendering failed: {}", executed.error().message());
         return 1;

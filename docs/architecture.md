@@ -389,6 +389,14 @@ step so empty object files (from the disabled features) do not warn.
   ByteRender itself is not modified and depends on neither ByteMath nor ByteAnimation.
 
 ## 14. Samples
+- `samples/common` (`bytee_anim_sample_common`): GPU setup, ImGui session, character models (glTF meshes via cgltf),
+  model facts (`joint_containing`, `estimate_facing`), skin matrices, `ScenePass` (ground, any number of skinned
+  meshes — rigid props are one-joint skins — and lines; draw data copied per frame into buffers sized once), offscreen
+  PPM screenshots. Shaders in `samples/common/shaders`.
+- `02_fox_hunt [--frames N] | --screenshot out.ppm [--time s]`: a small third-person game. The hunter (CesiumMan)
+  walks with WASD, aims with the mouse and holds a gun out along the aim (two-bone IK); foxes survey, wander and flee
+  (their clips, inertialized switches); a shot fox drops as a ragdoll (`Reactions`, knocked down, limp so it sleeps).
+  The HUD shows the score and the per-phase update cost; `--frames` runs an autopilot.
 - `01_clip_player [model.glb] [--frames N]`: plays the clips of a skinned glTF character (default: the Khronos
   models). GPU linear blend skinning (vertices pulled by device address, joint matrices `model[joint] *
   inverse_bind[joint]` in a per-frame buffer), the skeleton drawn on top colored by stiffness, an ImGui panel with

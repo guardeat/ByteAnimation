@@ -1,15 +1,15 @@
-// Shared by the 01_clip_player shaders: push constants, vertex layouts and lighting.
+// Shared by the scene shaders (scene_pass.hpp): push constants, vertex layouts and lighting.
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
 
-// Matches SkinnedVertex in character_pass.hpp.
+// Matches SkinnedVertex in character_model.hpp.
 struct SkinnedVertex {
     vec3 position; // mesh space (bind pose)
     uvec4 joints;  // skin joint indices
     vec4 weights;  // sum to 1
 };
 
-// Matches LineVertex in character_pass.hpp.
+// Matches LineVertex in scene_pass.hpp.
 struct LineVertex {
     vec3 position; // world space
     vec4 color;    // linear RGB, alpha
@@ -27,7 +27,7 @@ layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Joi
     mat4 matrices[]; // model[joint] * inverse_bind[joint], per skin joint
 };
 
-// Matches PushConstants in character_pass.cpp (112 bytes).
+// Matches PushConstants in scene_pass.cpp (112 bytes).
 layout(push_constant) uniform PushConstants {
     mat4 view_projection;
     vec4 camera_position; // xyz; w: ground cell size

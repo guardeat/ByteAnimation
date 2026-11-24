@@ -5,8 +5,8 @@
 // shows (contacts, an event log, timings).
 
 #include "character_model.hpp"
-#include "character_pass.hpp"
 #include "orbit_camera.hpp"
+#include "scene_pass.hpp"
 
 #include <bytee/anim/character.hpp>
 #include <bytee/anim/clip.hpp>
@@ -135,8 +135,8 @@ private:
     void update_physics(float seconds);
 };
 
-// Shows `player` from `camera` in `pass`, for a target of the given aspect ratio; the player's drawing data must stay
-// valid until the pass has recorded.
-void show_player(CharacterPass& pass, const Player& player, const OrbitCamera& camera, float aspect);
+// Submits `player` (drawn with `mesh`, its model's) seen from `camera` to `pass`, for a target of the given aspect
+// ratio.
+void show_player(ScenePass& pass, MeshId mesh, const Player& player, const OrbitCamera& camera, float aspect);
 
 } // namespace bytee::samples

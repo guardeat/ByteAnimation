@@ -8,7 +8,6 @@
 // This file: setup and the frame loop. The animation lives in Player (player.hpp), the panel in player_ui.hpp.
 
 #include "character_model.hpp"
-#include "character_pass.hpp"
 #include "gpu.hpp"
 #include "imgui_pass.hpp"
 #include "imgui_session.hpp"
@@ -17,6 +16,7 @@
 #include "player.hpp"
 #include "player_ui.hpp"
 #include "sample_window.hpp"
+#include "scene_pass.hpp"
 #include "screenshot.hpp"
 
 #include <bytee/core/log.hpp>
@@ -64,12 +64,12 @@ std::optional<std::size_t> automate(samples::Player& player, samples::OrbitCamer
 }
 
 core::Result<void> render_frame(rhi::Device& device, rhi::Swapchain& swapchain, render::RenderGraph& graph,
-                                samples::CharacterPass& scene, samples::ImGuiPass& hud, rhi::SwapchainFrame frame) {
+                                samples::ScenePass& scene, samples::ImGuiPass& hud, rhi::SwapchainFrame frame) {
     graph.reset();
     const render::TextureRef backbuffer = graph.import_texture(
         "backbuffer", frame.texture, {.before = rhi::ResourceState::Undefined, .after = rhi::ResourceState::Present});
     scene.set_target(backbuffer);
-    graph.add_pass("Character", scene);
+    graph.add_pass("Scene", scene);
     hud.set_target(backbuffer);
     graph.add_pass("HUD", hud);
     core::Result<rhi::CommandList> commands = graph.record();
@@ -135,15 +135,16 @@ int main(int argc, char** argv) {
     }
 
     const samples::ImGuiSession imgui_session{*window};
-    core::Result<samples::CharacterPass> scene =
-        samples::create_character_pass(device, swapchain->format(), k_frames_in_flight);
+    core::Result<samples::ScenePass> scene =
+        samples::create_scene_pass(device, swapchain->format(), k_frames_in_flight);
     core::Result<samples::ImGuiPass> hud = samples::create_imgui_pass(device, swapchain->format(), k_frames_in_flight);
     if (!scene || !hud) {
         logger.error("cannot create the passes: {}", (!scene ? scene.error() : hud.error()).message());
         return 1;
     }
-    if (core::Result<void> uploaded = scene->set_character(player->model()); !uploaded) {
-        logger.error("cannot upload '{}': {}", player->model().name, uploaded.error().message());
+    core::Result<samples::MeshId> mesh = scene->add_mesh(player->model().vertices, player->model().indices);
+    if (!mesh) {
+        logger.error("cannot upload '{}': {}", player->model().name, mesh.error().message());
         return 1;
     }
     render::RenderGraph graph{device};
@@ -188,7 +189,7 @@ int main(int argc, char** argv) {
         ImGui::Render();
 
         const core::Extent2D extent = swapchain->extent();
-        samples::show_player(*scene, *player, camera,
+        samples::show_player(*scene, *mesh, *player, camera,
                              static_cast<float>(extent.width) / static_cast<float>(extent.height));
         if (auto rendered = render_frame(device, *swapchain, graph, *scene, *hud, *frame); !rendered) {
             logger.error("frame failed: {}", rendered.error().message());
@@ -208,8 +209,10 @@ int main(int argc, char** argv) {
                 return 1;
             }
             player.emplace(*std::move(next));
-            if (core::Result<void> uploaded = scene->set_character(player->model()); !uploaded) {
-                logger.error("cannot upload '{}': {}", player->model().name, uploaded.error().message());
+            scene->clear_meshes();
+            mesh = scene->add_mesh(player->model().vertices, player->model().indices);
+            if (!mesh) {
+                logger.error("cannot upload '{}': {}", player->model().name, mesh.error().message());
                 return 1;
             }
             current_model = *switch_to;
