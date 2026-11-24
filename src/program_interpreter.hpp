@@ -131,11 +131,11 @@ private:
 
     // Weights are clamped to [0, 1] when evaluated (parameters may hold any value).
     [[nodiscard]] float weight_of(const Weight& weight) const noexcept {
-        const std::optional<Param> param = weight.param();
-        return math::saturate(param ? params_[param->index()] : weight.constant());
+        const std::optional<ParamId> param = weight.param();
+        return math::saturate(param ? params_[param->index()] : *weight.constant());
     }
 
-    [[nodiscard]] MaskView mask_of(const std::optional<Mask>& mask) const noexcept {
+    [[nodiscard]] MaskView mask_of(const std::optional<MaskId>& mask) const noexcept {
         if (!mask) {
             return {};
         }

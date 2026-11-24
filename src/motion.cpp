@@ -1,5 +1,6 @@
 #include "compiler.hpp"
 #include "motion_graph.hpp"
+#include "validation.hpp"
 
 #include <bytee/anim/motion.hpp>
 #include <bytee/anim/program.hpp>
@@ -14,14 +15,6 @@
 
 namespace bytee::anim {
 
-namespace {
-
-[[nodiscard]] bool is_unit_interval(float value) noexcept {
-    return value >= 0.0f && value <= 1.0f; // false for NaN
-}
-
-} // namespace
-
 MotionBuilder::MotionBuilder(const Skeleton& skeleton)
     : skeleton_(&skeleton)
     , graph_(std::make_unique<detail::MotionGraph>()) {}
@@ -34,15 +27,15 @@ void MotionBuilder::fail(Error error) {
     }
 }
 
-Param MotionBuilder::param(std::string name, float initial) {
+ParamId MotionBuilder::param(std::string name, float initial) {
     if (std::ranges::find(graph_->params, name, &detail::ParamInfo::name) != graph_->params.end()) {
         fail(make_error(ErrorCode::InvalidArgument, "duplicate parameter '{}'", name).error());
     }
     graph_->params.push_back({.name = std::move(name), .initial = initial});
-    return Param{static_cast<std::uint32_t>(graph_->params.size() - 1)};
+    return ParamId{static_cast<std::uint32_t>(graph_->params.size() - 1)};
 }
 
-Mask MotionBuilder::subtree_mask(std::string_view joint, float weight) {
+MaskId MotionBuilder::subtree_mask(std::string_view joint, float weight) {
     std::vector<float> weights(skeleton_->joint_count(), 0.0f);
     const std::optional<JointIndex> root = skeleton_->find_joint(joint);
     if (!root) {
@@ -55,37 +48,33 @@ Mask MotionBuilder::subtree_mask(std::string_view joint, float weight) {
     return mask(weights);
 }
 
-Mask MotionBuilder::mask(std::span<const float> weights) {
-    if (weights.size() != skeleton_->joint_count()) {
-        fail(make_error(ErrorCode::InvalidArgument, "mask has {} weights, the skeleton {} joints", weights.size(),
-                        skeleton_->joint_count())
-                 .error());
-    } else if (!std::ranges::all_of(weights, is_unit_interval)) {
-        fail(make_error(ErrorCode::InvalidArgument, "mask weights must be in [0, 1]").error());
+MaskId MotionBuilder::mask(std::span<const float> weights) {
+    if (const std::optional<std::string> problem = detail::invalid_mask(weights, skeleton_->joint_count())) {
+        fail(make_error(ErrorCode::InvalidArgument, "mask {}", *problem).error());
     }
     detail::MaskWeights stored{.weights = std::vector<float>(skeleton_->joint_count(), 0.0f)};
     std::copy_n(weights.begin(), std::min(weights.size(), stored.weights.size()), stored.weights.begin());
     stored.largest = stored.weights.empty() ? 0.0f : std::ranges::max(stored.weights);
     graph_->masks.push_back(std::move(stored));
-    return Mask{static_cast<std::uint32_t>(graph_->masks.size() - 1)};
+    return MaskId{static_cast<std::uint32_t>(graph_->masks.size() - 1)};
 }
 
-void MotionBuilder::check_param(Param param, std::string_view where) {
+void MotionBuilder::check_param(ParamId param, std::string_view where) {
     if (!param.is_valid() || param.index() >= graph_->params.size()) {
         fail(make_error(ErrorCode::InvalidArgument, "{} uses an unknown parameter", where).error());
     }
 }
 
 void MotionBuilder::check_weight(const Weight& weight, std::string_view where) {
-    if (const std::optional<Param> param = weight.param()) {
+    if (const std::optional<ParamId> param = weight.param()) {
         check_param(*param, std::format("{} weight", where));
-    } else if (!is_unit_interval(weight.constant())) {
-        fail(
-            make_error(ErrorCode::InvalidArgument, "{} weight {} is outside [0, 1]", where, weight.constant()).error());
+    } else if (!detail::is_unit_interval(*weight.constant())) {
+        fail(make_error(ErrorCode::InvalidArgument, "{} weight {} is outside [0, 1]", where, *weight.constant())
+                 .error());
     }
 }
 
-void MotionBuilder::check_mask(std::optional<Mask> mask, std::string_view where) {
+void MotionBuilder::check_mask(std::optional<MaskId> mask, std::string_view where) {
     if (mask && (!mask->is_valid() || mask->index() >= graph_->masks.size())) {
         fail(make_error(ErrorCode::InvalidArgument, "{} uses an unknown mask", where).error());
     }
@@ -110,7 +99,7 @@ Motion MotionBuilder::clip(const Clip& clip, ClipOptions options) {
     return added();
 }
 
-Motion MotionBuilder::blend(Motion a, Motion b, Weight weight, std::optional<Mask> mask) {
+Motion MotionBuilder::blend(Motion a, Motion b, Weight weight, std::optional<MaskId> mask) {
     BYTEE_ANIM_ASSERT(owns(a) && owns(b), "blend: motions of another builder");
     check_weight(weight, "blend");
     check_mask(mask, "blend");
@@ -118,11 +107,11 @@ Motion MotionBuilder::blend(Motion a, Motion b, Weight weight, std::optional<Mas
     return added();
 }
 
-Motion MotionBuilder::additive(Motion base, Motion layer, Weight weight, std::optional<Mask> mask) {
+Motion MotionBuilder::additive(Motion base, Motion layer, Weight weight, std::optional<MaskId> mask) {
     return additive(base, layer, rest(), weight, mask);
 }
 
-Motion MotionBuilder::additive(Motion base, Motion layer, Motion reference, Weight weight, std::optional<Mask> mask) {
+Motion MotionBuilder::additive(Motion base, Motion layer, Motion reference, Weight weight, std::optional<MaskId> mask) {
     BYTEE_ANIM_ASSERT(owns(base) && owns(layer) && owns(reference), "additive: motions of another builder");
     check_weight(weight, "additive");
     check_mask(mask, "additive");
@@ -131,7 +120,7 @@ Motion MotionBuilder::additive(Motion base, Motion layer, Motion reference, Weig
     return added();
 }
 
-Motion MotionBuilder::blend_space(Param param, std::span<const BlendSample> samples, BlendSpaceOptions options) {
+Motion MotionBuilder::blend_space(ParamId param, std::span<const BlendSample> samples, BlendSpaceOptions options) {
     std::vector<BlendSample2D> on_a_line;
     for (const BlendSample& sample : samples) {
         on_a_line.push_back({.position = {sample.position, 0.0f}, .motion = sample.motion});
@@ -139,11 +128,12 @@ Motion MotionBuilder::blend_space(Param param, std::span<const BlendSample> samp
     return add_blend_space(param, std::nullopt, on_a_line, options);
 }
 
-Motion MotionBuilder::blend_space(Param x, Param y, std::span<const BlendSample2D> samples, BlendSpaceOptions options) {
+Motion MotionBuilder::blend_space(ParamId x, ParamId y, std::span<const BlendSample2D> samples,
+                                  BlendSpaceOptions options) {
     return add_blend_space(x, y, samples, options);
 }
 
-Motion MotionBuilder::add_blend_space(Param x, std::optional<Param> y, std::span<const BlendSample2D> samples,
+Motion MotionBuilder::add_blend_space(ParamId x, std::optional<ParamId> y, std::span<const BlendSample2D> samples,
                                       BlendSpaceOptions options) {
     if (samples.empty()) {
         fail(make_error(ErrorCode::InvalidArgument, "blend space without samples").error());
@@ -186,12 +176,12 @@ Result<Program> MotionBuilder::compile(Motion output) const {
         std::make_unique<const detail::ProgramData>(detail::compile_motion(*skeleton_, *graph_, output.node_))};
 }
 
-Motion blend(Motion a, Motion b, Weight weight, std::optional<Mask> mask) {
+Motion blend(Motion a, Motion b, Weight weight, std::optional<MaskId> mask) {
     BYTEE_ANIM_ASSERT(a.is_valid(), "blend: empty motion");
     return a.builder()->blend(a, b, weight, mask);
 }
 
-Motion additive(Motion base, Motion layer, Weight weight, std::optional<Mask> mask) {
+Motion additive(Motion base, Motion layer, Weight weight, std::optional<MaskId> mask) {
     BYTEE_ANIM_ASSERT(base.is_valid(), "additive: empty motion");
     return base.builder()->additive(base, layer, weight, mask);
 }

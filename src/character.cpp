@@ -1,3 +1,5 @@
+#include "validation.hpp"
+
 #include <bytee/anim/character.hpp>
 
 #include <algorithm>
@@ -79,27 +81,47 @@ bool Character::set(std::string_view param, float value) noexcept {
     return found;
 }
 
-Result<Character::LayerId> Character::add_layer(std::string name, const Program& program, LayerOptions options) {
+Character::Character(Character&&) noexcept = default;
+Character& Character::operator=(Character&&) noexcept = default;
+Character::~Character() = default;
+
+Result<LayerId> Character::add_layer(std::string name, const Program& program, LayerOptions options) {
     if (!program.is_for(*skeleton_)) {
         return make_error(ErrorCode::InvalidArgument, "layer '{}': the program was compiled for another skeleton",
                           name);
     }
-    if (!options.mask.empty() && options.mask.size() != skeleton_->joint_count()) {
-        return make_error(ErrorCode::InvalidArgument, "layer '{}': mask has {} weights, the skeleton {} joints", name,
-                          options.mask.size(), skeleton_->joint_count());
+    if (!options.mask.empty()) {
+        if (const std::optional<std::string> problem = detail::invalid_mask(options.mask, skeleton_->joint_count())) {
+            return make_error(ErrorCode::InvalidArgument, "layer '{}': mask {}", name, *problem);
+        }
+    }
+    if (!detail::is_unit_interval(options.weight)) {
+        return make_error(ErrorCode::InvalidArgument, "layer '{}': weight {} is outside [0, 1]", name, options.weight);
     }
     layers_.push_back({std::move(name), std::make_unique<ProgramState>(program), std::move(options)});
-    return layers_.size() - 1;
+    return LayerId{static_cast<std::uint32_t>(layers_.size() - 1)};
 }
 
-void Character::set_layer_weight(LayerId layer, float weight) noexcept {
-    BYTEE_ANIM_ASSERT(layer < layers_.size(), "layer {} out of range [0, {})", layer, layers_.size());
-    layers_[layer].options.weight = weight;
+std::optional<LayerId> Character::find_layer(std::string_view name) const noexcept {
+    const auto found = std::ranges::find(layers_, name, &Layer::name);
+    if (found == layers_.end()) {
+        return std::nullopt;
+    }
+    return LayerId{static_cast<std::uint32_t>(found - layers_.begin())};
 }
 
-ProgramState& Character::layer_state(LayerId layer) noexcept {
-    BYTEE_ANIM_ASSERT(layer < layers_.size(), "layer {} out of range [0, {})", layer, layers_.size());
-    return *layers_[layer].state;
+Character::Layer& Character::layer(LayerId id) noexcept {
+    BYTEE_ANIM_ASSERT(id.is_valid() && id.index() < layers_.size(), "layer {} out of range [0, {})",
+                      id.is_valid() ? id.index() : 0u, layers_.size());
+    return layers_[id.index()];
+}
+
+void Character::set_layer_weight(LayerId id, float weight) noexcept {
+    layer(id).options.weight = weight;
+}
+
+ProgramState& Character::layer_state(LayerId id) noexcept {
+    return *layer(id).state;
 }
 
 void Character::update(float seconds) noexcept {
@@ -185,25 +207,17 @@ void Character::collect_clip_events(std::size_t slot, float weight) noexcept {
     const float advance = state_->clip_advance(slot);
     // Clamped clips simply stop advancing at their ends, so every clip crosses its moments as if looping.
     const auto was_crossed = [&](float moment) { return crossed(moment, time, advance, clip.duration()); };
-    const CharacterEvent from_clip{.clip = &clip, .weight = weight};
     for (const ClipEvent& event : clip.events()) {
         if (was_crossed(event.time)) {
-            CharacterEvent reported = from_clip;
-            reported.kind = CharacterEventKind::Clip;
-            reported.name = event.name;
-            report(reported);
+            report({.what = ClipEventCrossed{event.name}, .clip = &clip, .weight = weight});
         }
     }
     for (const Contact& contact : clip.contacts()) {
-        CharacterEvent reported = from_clip;
-        reported.joint = contact.joint;
         if (was_crossed(contact.start)) {
-            reported.kind = CharacterEventKind::ContactBegin;
-            report(reported);
+            report({.what = ContactBegan{contact.joint}, .clip = &clip, .weight = weight});
         }
         if (was_crossed(contact.end)) {
-            reported.kind = CharacterEventKind::ContactEnd;
-            report(reported);
+            report({.what = ContactEnded{contact.joint}, .clip = &clip, .weight = weight});
         }
     }
 }

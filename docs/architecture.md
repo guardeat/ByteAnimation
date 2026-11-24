@@ -29,7 +29,8 @@ include/bytee/anim/          public API (one concept per header)
   anim.hpp              umbrella header
   config.hpp            BYTEE_ANIM_ASSERT and build switches
   error.hpp             ErrorCode, Error, Result<T>, make_error
-  ids.hpp               strong ids: Param, Mask (Id<IdKind>; default-constructed = invalid)
+  ids.hpp               strong ids: ParamId, MaskId, GoalId, LayerId (Id<Tag_>: one tag type per kind, so other
+                        modules add their own; default-constructed = invalid)
   skeleton.hpp          Skeleton (immutable joint hierarchy), SkeletonBuilder, JointIndex
   pose.hpp              Pose (local transforms + stiffness, SoA), local → model, blend_poses, add_pose_delta
   key.hpp               Key<T>, TranslationKey / RotationKey / ScaleKey / StiffnessKey, Interpolation
@@ -166,7 +167,7 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
 - **Describe** with a `MotionBuilder{skeleton}` (code-first; a visual editor is optional, never required):
   ```cpp
   anim::MotionBuilder m{skeleton};
-  const anim::Param speed = m.param("speed");
+  const anim::ParamId speed = m.param("speed");
   const anim::Motion move = blend(m.clip(walk), m.clip(run), speed);                    // 0: walk, 1: run
   const anim::Motion body = blend(move, m.clip(wave), 1.0f, m.subtree_mask("spine"));    // upper-body layer
   anim::Result<anim::Program> program = m.compile(additive(body, m.clip(lean), 0.5f));
@@ -179,8 +180,12 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
     triangulation, any layout (grids included), smooth; a sample plays alone at its position; 1D reduces to linear
     interpolation between neighbors, clamped at the ends. Distinct finite positions, at most `k_max_blend_samples`
     (64) per space.
-  - `Weight`: a constant in [0, 1] or a `Param` (named float, clamped to [0, 1] when used as a weight).
-  - `Mask`: per-joint weights; `subtree_mask(joint, weight)` or explicit weights.
+  - `Weight`: a constant in [0, 1] or a `ParamId` (a named float, clamped to [0, 1] when used as a weight) — a
+    `std::variant`; `constant()` and `param()` are empty for the other kind.
+  - `MaskId`: per-joint weights; `subtree_mask(joint, weight)` or explicit weights (validated by the same rule as
+    Character layer masks).
+  - Clip slots and blend spaces are positional indices (`std::size_t`, enumerated by `clip_count()` /
+    `blend_space_count()`), like `JointIndex`: nothing hands out slot ids, so a strong id would only wrap a count.
   - A `Motion` is a handle (builder + node index); mixing motions of two builders asserts. The builder records the
     first mistake (unknown mask joint, foreign clip, duplicate parameter, weight outside [0, 1]) and `compile()`
     returns it as `InvalidArgument`.
@@ -255,7 +260,7 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   position u ∈ [0, 1). `update` advances it at the weight-blended rate `Σ wᵢ · speedᵢ / (segment durationᵢ · kᵢ)`
   (cycles per second; a walk/run blend gets a cycle length in between) and places every clip at
   `time_at_phase(u · kᵢ)`, so feet land together. Synced clips loop; their start time and wrap are ignored.
-  `sync_phase` / `set_sync_phase` for tools. Every use of a blend space gets its own entry (weights, sync state).
+  `cycle` / `set_cycle` (position in the cycle, [0, 1)) for tools. Every use of a blend space gets its own entry (weights, sync state).
 
 ## 8b. Character (step 10)
 - `Character{skeleton, {root_motion_joint, extract_root_motion, halflife, event_weight_threshold}}`: one animated
@@ -264,11 +269,15 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
 - `play(program)` / `play(clip)` (compiled once per clip and kept): starts from the beginning; the jump from the
   current pose fades with the halflife (inertialization, §8). `set(name, value)` reaches the program and every layer.
 - Layers: `add_layer(name, program, {weight, mask, additive})` in order over the base motion — blended toward
-  (`blend_poses`) or added relative to the rest pose (`add_pose_delta`); `set_layer_weight`, `layer_state`.
+  (`blend_poses`) or added relative to the rest pose (`add_pose_delta`); `LayerId` strong ids, `find_layer(name)`,
+  `set_layer_weight`, `layer_state`. Masks and weights are validated (same mask rule as `MotionBuilder::mask`).
+- Characters move (cached clip programs and layer states live on the heap), so they can be kept in a vector; they do
+  not copy.
 - `update(seconds)`: clocks (scaled by `set_playback_rate`; fades run in real time), pose, layers, root motion
   extraction, fade, events. No allocation (`play` / `add_layer` may allocate).
-- **Events** (`events()`, at most `Character::k_max_events` = 64 per update; `CharacterEvent::joint` is set for
-  contact events): clip events (`ClipEvent { name, time }`, authored with
+- **Events** (`events()`, at most `Character::k_max_events` = 64 per update): `CharacterEvent { what, clip,
+  weight }` where `what` is a `std::variant<ClipEventCrossed{name}, ContactBegan{joint}, ContactEnded{joint}>`: clip
+  events (`ClipEvent { name, time }`, authored with
   `ClipBuilder::event`, archive v3) and contact begin / end crossed during the update, forwards, backwards and over
   loop seams. They come from clips whose effective weight (`ProgramState::clip_weights`: blends split, masked blends
   and additive layers keep the base) exceeds the threshold, or from the heaviest clip when none does — no double
@@ -294,15 +303,17 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   - `translate_in_model`: moves a joint in model space (the pelvis, for foot placement).
 - **Goals** (`goals.hpp`): `Goal = std::variant<TwoBoneGoal, LookAtGoal, FootPlacementGoal>`, built by name
   (`two_bone_goal`, `look_at_goal(skeleton, joint, facing)`, `foot_placement_goal(skeleton, pelvis, {feet}, ground)`).
-  A `Goals` set solves them in order and keeps what goals need between frames; `GoalId` strong ids, `goal(id)` to
-  update targets and weights, `set_enabled`.
+  A `Goals` set solves them in order and keeps what goals need between frames (each kind with its own state);
+  `GoalId` strong ids. A goal's setup (chain, joint, pelvis, legs) is fixed when added; its per-frame settings are
+  reached by kind — `two_bone(id)` → `TwoBoneTarget&`, `look_at(id)` → `LookAtTarget&`, `foot_placement(id)` →
+  `FootPlacementSettings&` (asking for another kind asserts) — and `set_enabled`.
 - **Foot placement**: a `GroundQuery` (`std::function<std::optional<GroundHit>(Vec3)>`, height and normal under a
   model-space point) is asked under each animated foot. Feet move up or down by the ground height (the animation's
   ground is y = 0), smoothed with a halflife; the pelvis follows the lowest foot (so every leg reaches, at most
   `max_pelvis_drop`); each leg is solved with two-bone IK keeping the foot's rotation, turned to the ground normal.
   Knees bend the way the animation bends them, or toward `knee_direction` when a leg is straight.
-- **Character**: `add_goal(goal)` → `GoalId`, `goal(id)`, `set_goal_enabled`; goals run last in `update` (after
-  the fade), so targets are reached exactly.
+- **Character**: `goals()` is its `Goals` set; goals run last in `update` (after the fade), so targets are reached
+  exactly.
 - Later: whole-body / multi-joint chains (FABRIK / CCD), look-at distributed over spine and neck, hand-on-object
   with orientation targets.
 

@@ -13,6 +13,7 @@
 #include <format>
 #include <span>
 #include <string_view>
+#include <variant>
 
 namespace bytee::samples {
 
@@ -68,8 +69,8 @@ void Player::add_look_goal() {
     if (goal) {
         goal->target.max_angle = math::radians(75.0f);
         look_joint_ = *head;
-        look_goal_ = animator_.add_goal(*std::move(goal));
-        animator_.set_goal_enabled(*look_goal_, false);
+        look_goal_ = animator_.goals().add(*std::move(goal));
+        animator_.goals().set_enabled(*look_goal_, false);
     }
 }
 
@@ -78,12 +79,12 @@ void Player::update_look_goal() {
     if (!look_goal_) {
         return;
     }
-    animator_.set_goal_enabled(*look_goal_, controls_.look_at);
+    animator_.goals().set_enabled(*look_goal_, controls_.look_at);
     const float angle = math::radians(60.0f) + 0.9f * clock_;
     const math::Vec3 side = math::cross(math::axis::y, facing_);
     const math::Vec3 head = model_matrices_[look_joint_].columns[3].xyz();
     look_target_ = head + (facing_ * std::cos(angle) + side * std::sin(angle)) * (0.6f * size_);
-    std::get<anim::LookAtGoal>(animator_.goal(*look_goal_)).target.target = look_target_;
+    animator_.goals().look_at(*look_goal_).target = look_target_;
 }
 
 const anim::Clip* Player::current_clip() const noexcept {
@@ -117,12 +118,12 @@ void Player::set_time(float seconds) noexcept {
 }
 
 float Player::cycle() const noexcept {
-    return animator_.state() != nullptr ? animator_.state()->sync_phase(0) : 0.0f;
+    return animator_.state() != nullptr ? animator_.state()->cycle(0) : 0.0f;
 }
 
 void Player::set_cycle(float cycle) noexcept {
     if (anim::ProgramState* state = animator_.state()) {
-        state->set_sync_phase(0, cycle);
+        state->set_cycle(0, cycle);
     }
 }
 
@@ -161,7 +162,7 @@ void Player::rebuild() {
     const anim::ClipOptions options{.wrap = loop_ ? anim::Wrap::Loop : anim::Wrap::Clamp};
     anim::Motion motion = m.clip(clips[clip_], options);
     if (blend_clip_) { // a 1D blend space over the "blend" parameter: the clip at 0, the other clip at 1
-        const anim::Param weight = m.param("blend", controls_.blend_weight);
+        const anim::ParamId weight = m.param("blend", controls_.blend_weight);
         motion = m.blend_space(weight, {{0.0f, motion}, {1.0f, m.clip(clips[*blend_clip_], options)}}, {.sync = sync_});
     }
     anim::Result<anim::Program> compiled = m.compile(motion);
@@ -184,10 +185,10 @@ std::pair<const anim::Clip*, float> Player::dominant_clip() const noexcept {
 
 void Player::update_event_log() {
     for (const anim::CharacterEvent& event : animator_.events()) {
-        if (event.kind == anim::CharacterEventKind::ContactBegin && event.joint) {
-            event_log_.push_back(std::format("{:7.2f} s  {} lands", clock_, model_.asset.skeleton.name(*event.joint)));
-        } else if (event.kind == anim::CharacterEventKind::Clip) {
-            event_log_.push_back(std::format("{:7.2f} s  event '{}'", clock_, event.name));
+        if (const auto* landed = std::get_if<anim::ContactBegan>(&event.what)) {
+            event_log_.push_back(std::format("{:7.2f} s  {} lands", clock_, model_.asset.skeleton.name(landed->joint)));
+        } else if (const auto* crossed = std::get_if<anim::ClipEventCrossed>(&event.what)) {
+            event_log_.push_back(std::format("{:7.2f} s  event '{}'", clock_, crossed->name));
         }
     }
     if (event_log_.size() > k_event_log_size) {

@@ -19,7 +19,7 @@ TEST_CASE("A synced blend space keeps its clips in phase at a blended rate") {
     const anim::Clip run = *run_plain.with_contacts({}, {0.1f});    // ... and at 0.1 s
 
     anim::MotionBuilder m{skeleton};
-    const anim::Param speed = m.param("speed", 0.5f);
+    const anim::ParamId speed = m.param("speed", 0.5f);
     const anim::Motion synced = m.blend_space(speed, {{0.0f, m.clip(walk)}, {1.0f, m.clip(run)}}, {.sync = true});
     const anim::Motion free = m.blend_space(speed, {{0.0f, m.clip(walk)}, {1.0f, m.clip(run)}});
     const anim::Program program = *m.compile(blend(synced, free, 0.0f));
@@ -33,7 +33,7 @@ TEST_CASE("A synced blend space keeps its clips in phase at a blended rate") {
 
     // Halfway: 0.5 / 1 s + 0.5 / 0.5 s = 1.5 cycles per second.
     state.update(0.2f);
-    CHECK(state.sync_phase(0) == doctest::Approx(0.3f));
+    CHECK(state.cycle(0) == doctest::Approx(0.3f));
     CHECK(state.clip_time(0) == doctest::Approx(0.55f));
     CHECK(state.clip_time(1) == doctest::Approx(0.25f));
     CHECK(walk.phase_at(state.clip_time(0)) == doctest::Approx(run.phase_at(state.clip_time(1))));
@@ -43,17 +43,17 @@ TEST_CASE("A synced blend space keeps its clips in phase at a blended rate") {
     // All walk: one cycle per second.
     state.set(speed, 0.0f);
     state.update(0.1f);
-    CHECK(state.sync_phase(0) == doctest::Approx(0.4f));
+    CHECK(state.cycle(0) == doctest::Approx(0.4f));
     // All run: two cycles per second.
     state.set(speed, 1.0f);
     state.update(0.1f);
-    CHECK(state.sync_phase(0) == doctest::Approx(0.6f));
+    CHECK(state.cycle(0) == doctest::Approx(0.6f));
     CHECK(walk.phase_at(state.clip_time(0)) == doctest::Approx(run.phase_at(state.clip_time(1))));
 
-    state.set_sync_phase(0, 1.75f);
-    CHECK(state.sync_phase(0) == doctest::Approx(0.75f));
+    state.set_cycle(0, 1.75f);
+    CHECK(state.cycle(0) == doctest::Approx(0.75f));
     CHECK(state.clip_time(1) == doctest::Approx(0.475f));
     state.reset();
-    CHECK(state.sync_phase(0) == 0.0f);
+    CHECK(state.cycle(0) == 0.0f);
     CHECK(state.clip_time(0) == doctest::Approx(0.25f));
 }

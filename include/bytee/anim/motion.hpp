@@ -3,7 +3,7 @@
 // Motions: code-first descriptions of how poses combine, compiled into a shared Program.
 //
 //   anim::MotionBuilder m{skeleton};
-//   const anim::Param speed = m.param("speed");
+//   const anim::ParamId speed = m.param("speed");
 //   const anim::Motion move = blend(m.clip(walk), m.clip(run), speed);       // 0: walk, 1: run
 //   const anim::Motion body = blend(move, m.clip(wave), 1.0f, m.subtree_mask("spine"));   // wave on the upper body
 //   const anim::Motion leaned = additive(body, m.clip(lean));                // lean delta relative to the rest pose
@@ -30,6 +30,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 
 namespace bytee::anim {
 
@@ -46,17 +47,24 @@ inline constexpr std::size_t k_max_blend_samples = 64;
 // implicitly from both on purpose: `blend(a, b, 0.5f)` and `blend(a, b, speed)` read like the math they describe.
 class Weight {
 private:
-    float constant_ = 1.0f;
-    std::optional<Param> param_;
+    std::variant<float, ParamId> value_;
 
 public:
     constexpr Weight(float constant) noexcept
-        : constant_(constant) {}
-    constexpr Weight(Param param) noexcept
-        : param_(param) {}
+        : value_(constant) {}
+    constexpr Weight(ParamId param) noexcept
+        : value_(param) {}
 
-    [[nodiscard]] constexpr float constant() const noexcept { return constant_; }
-    [[nodiscard]] constexpr std::optional<Param> param() const noexcept { return param_; }
+    // The constant, for a constant weight.
+    [[nodiscard]] constexpr std::optional<float> constant() const noexcept {
+        const float* constant = std::get_if<float>(&value_);
+        return constant != nullptr ? std::optional<float>{*constant} : std::nullopt;
+    }
+    // The parameter, for a parameter weight.
+    [[nodiscard]] constexpr std::optional<ParamId> param() const noexcept {
+        const ParamId* param = std::get_if<ParamId>(&value_);
+        return param != nullptr ? std::optional<ParamId>{*param} : std::nullopt;
+    }
 };
 
 struct ClipOptions {
@@ -121,39 +129,40 @@ public:
     [[nodiscard]] const Skeleton& skeleton() const noexcept { return *skeleton_; }
 
     // A parameter with a unique name and its initial value.
-    [[nodiscard]] Param param(std::string name, float initial = 0.0f);
+    [[nodiscard]] ParamId param(std::string name, float initial = 0.0f);
 
     // `weight` for `joint` and everything below it, 0 elsewhere.
-    [[nodiscard]] Mask subtree_mask(std::string_view joint, float weight = 1.0f);
+    [[nodiscard]] MaskId subtree_mask(std::string_view joint, float weight = 1.0f);
     // One weight in [0, 1] per joint, in skeleton order.
-    [[nodiscard]] Mask mask(std::span<const float> weights);
+    [[nodiscard]] MaskId mask(std::span<const float> weights);
 
     // The skeleton's rest pose (stiffness k_default_stiffness).
     [[nodiscard]] Motion rest();
     // Plays `clip` (built for this skeleton); its time advances with ProgramState::update.
     [[nodiscard]] Motion clip(const Clip& clip, ClipOptions options = {});
     // `a` blended toward `b` by `weight` (0: a, 1: b), limited by `mask` if given.
-    [[nodiscard]] Motion blend(Motion a, Motion b, Weight weight, std::optional<Mask> mask = std::nullopt);
+    [[nodiscard]] Motion blend(Motion a, Motion b, Weight weight, std::optional<MaskId> mask = std::nullopt);
     // `base` plus the difference between `layer` and the rest pose, scaled by `weight`, limited by `mask`.
     [[nodiscard]] Motion additive(Motion base, Motion layer, Weight weight = 1.0f,
-                                  std::optional<Mask> mask = std::nullopt);
+                                  std::optional<MaskId> mask = std::nullopt);
     // `base` plus the difference between `layer` and `reference`.
     [[nodiscard]] Motion additive(Motion base, Motion layer, Motion reference, Weight weight = 1.0f,
-                                  std::optional<Mask> mask = std::nullopt);
+                                  std::optional<MaskId> mask = std::nullopt);
 
     // Blends the samples by the parameter's value (any range, e.g. m/s): linear between neighboring positions,
     // the nearest end outside them. Positions are distinct and finite; at most k_max_blend_samples samples.
-    [[nodiscard]] Motion blend_space(Param param, std::span<const BlendSample> samples, BlendSpaceOptions options = {});
-    [[nodiscard]] Motion blend_space(Param param, std::initializer_list<BlendSample> samples,
+    [[nodiscard]] Motion blend_space(ParamId param, std::span<const BlendSample> samples,
+                                     BlendSpaceOptions options = {});
+    [[nodiscard]] Motion blend_space(ParamId param, std::initializer_list<BlendSample> samples,
                                      BlendSpaceOptions options = {}) {
         return blend_space(param, std::span{samples.begin(), samples.size()}, options);
     }
     // Blends the samples by the point (x, y) with gradient band interpolation (freeform, no triangulation): any
     // layout works, the weights are smooth, a sample's motion plays alone at its position, and points outside the
     // samples blend the nearest ones.
-    [[nodiscard]] Motion blend_space(Param x, Param y, std::span<const BlendSample2D> samples,
+    [[nodiscard]] Motion blend_space(ParamId x, ParamId y, std::span<const BlendSample2D> samples,
                                      BlendSpaceOptions options = {});
-    [[nodiscard]] Motion blend_space(Param x, Param y, std::initializer_list<BlendSample2D> samples,
+    [[nodiscard]] Motion blend_space(ParamId x, ParamId y, std::initializer_list<BlendSample2D> samples,
                                      BlendSpaceOptions options = {}) {
         return blend_space(x, y, std::span{samples.begin(), samples.size()}, options);
     }
@@ -166,16 +175,17 @@ private:
     [[nodiscard]] bool owns(Motion motion) const noexcept { return motion.builder_ == this; }
     // The node just recorded, as a motion.
     [[nodiscard]] Motion added();
-    [[nodiscard]] Motion add_blend_space(Param x, std::optional<Param> y, std::span<const BlendSample2D> samples,
+    [[nodiscard]] Motion add_blend_space(ParamId x, std::optional<ParamId> y, std::span<const BlendSample2D> samples,
                                          BlendSpaceOptions options);
     void fail(Error error);
-    void check_param(Param param, std::string_view where);
+    void check_param(ParamId param, std::string_view where);
     void check_weight(const Weight& weight, std::string_view where);
-    void check_mask(std::optional<Mask> mask, std::string_view where);
+    void check_mask(std::optional<MaskId> mask, std::string_view where);
 };
 
 // Free-function forms: `blend(walk, run, speed)` reads like the math it describes.
-[[nodiscard]] Motion blend(Motion a, Motion b, Weight weight, std::optional<Mask> mask = std::nullopt);
-[[nodiscard]] Motion additive(Motion base, Motion layer, Weight weight = 1.0f, std::optional<Mask> mask = std::nullopt);
+[[nodiscard]] Motion blend(Motion a, Motion b, Weight weight, std::optional<MaskId> mask = std::nullopt);
+[[nodiscard]] Motion additive(Motion base, Motion layer, Weight weight = 1.0f,
+                              std::optional<MaskId> mask = std::nullopt);
 
 } // namespace bytee::anim

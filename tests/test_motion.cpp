@@ -92,10 +92,10 @@ TEST_CASE("blend interpolates every channel, stiffness included, by a constant o
     const anim::Clip walk = moving_clip(skeleton, "walk", 2.0f, 0.4f, 1.0f);
     const anim::Clip run = moving_clip(skeleton, "run", 4.0f, 1.2f, 0.0f);
     anim::MotionBuilder m{skeleton};
-    const anim::Param speed = m.param("speed", 0.25f);
+    const anim::ParamId speed = m.param("speed", 0.25f);
     const anim::Program program = compile(m, blend(m.clip(walk), m.clip(run), speed));
     CHECK(program.param_count() == 1);
-    CHECK(program.param_name(0) == "speed");
+    CHECK(program.param_name(anim::ParamId{0}) == "speed");
     CHECK(program.stack_depth() == 2);
 
     anim::ProgramState state{program};
@@ -125,7 +125,7 @@ TEST_CASE("A subtree mask limits a blend to part of the skeleton") {
     const anim::Clip walk = moving_clip(skeleton, "walk", 2.0f, 0.4f, 1.0f);
     const anim::Clip wave = moving_clip(skeleton, "wave", 5.0f, 1.2f, 0.2f);
     anim::MotionBuilder m{skeleton};
-    const anim::Mask upper = m.subtree_mask("spine");
+    const anim::MaskId upper = m.subtree_mask("spine");
     const anim::Program program = compile(m, blend(m.clip(walk), m.clip(wave), 1.0f, upper));
     anim::ProgramState state{program};
     state.update(0.999f);
@@ -154,7 +154,7 @@ TEST_CASE("additive adds a clip's difference to the rest pose (or to a reference
     const anim::Clip lean = *lean_builder.build();
 
     anim::MotionBuilder m{skeleton};
-    const anim::Param amount = m.param("lean", 1.0f);
+    const anim::ParamId amount = m.param("lean", 1.0f);
     const anim::Program program = compile(m, additive(m.clip(walk), m.clip(lean), amount));
     anim::ProgramState state{program};
     state.update(0.5f);
@@ -199,7 +199,7 @@ TEST_CASE("One program, many independent states") {
     const anim::Clip walk = moving_clip(skeleton, "walk", 2.0f, 0.4f, 1.0f);
     const anim::Clip run = moving_clip(skeleton, "run", 4.0f, 1.2f, 0.0f);
     anim::MotionBuilder m{skeleton};
-    const anim::Param speed = m.param("speed");
+    const anim::ParamId speed = m.param("speed");
     const anim::Program program = compile(m, blend(m.clip(walk), m.clip(run), speed));
     anim::ProgramState slow{program};
     anim::ProgramState fast{program};
@@ -280,7 +280,7 @@ TEST_CASE("1D blend space: linear between neighbors, clamped at the ends, at any
     const anim::Clip walk = still_clip("walk", 1.0f, 0.5f);
     const anim::Clip run = still_clip("run", 3.0f, 0.0f);
     anim::MotionBuilder m{skeleton};
-    const anim::Param speed = m.param("speed");
+    const anim::ParamId speed = m.param("speed");
     const anim::Program program =
         compile(m, m.blend_space(speed, {{0.0f, m.clip(idle)}, {1.5f, m.clip(walk)}, {4.0f, m.clip(run)}}));
     CHECK(program.blend_space_count() == 1);
@@ -335,8 +335,8 @@ TEST_CASE("2D blend space: each sample alone at its position, smooth normalized 
         clips.push_back(still_clip("grid", Vec3{position.x, 1, position.y}));
     }
     anim::MotionBuilder m{skeleton};
-    const anim::Param x = m.param("x");
-    const anim::Param y = m.param("y");
+    const anim::ParamId x = m.param("x");
+    const anim::ParamId y = m.param("y");
     std::vector<anim::BlendSample2D> samples;
     for (std::size_t i = 0; i < clips.size(); ++i) {
         samples.push_back({positions[i], m.clip(clips[i])});
@@ -386,7 +386,7 @@ TEST_CASE("Blend spaces nest inside other motions and report bad samples") {
     const anim::Clip walk = moving_clip(skeleton, "walk", 2.0f, 0.4f, 1.0f);
     const anim::Clip run = moving_clip(skeleton, "run", 4.0f, 1.2f, 0.0f);
     anim::MotionBuilder m{skeleton};
-    const anim::Param speed = m.param("speed", 1.0f);
+    const anim::ParamId speed = m.param("speed", 1.0f);
     const anim::Motion space = m.blend_space(speed, {{0.0f, m.clip(walk)}, {1.0f, m.clip(run)}});
     const anim::Motion single = m.blend_space(speed, {{0.5f, m.rest()}});
     const anim::Program program = compile(m, blend(space, single, 0.0f));
@@ -408,7 +408,7 @@ TEST_CASE("Blend spaces nest inside other motions and report bad samples") {
     CHECK(error_of([&](anim::MotionBuilder& b) {
               return b.blend_space(b.param("s"), {{1.0f, b.rest()}, {1.0f, b.rest()}});
           }) == "blend space samples 0 and 1 share a position");
-    CHECK(error_of([&](anim::MotionBuilder& b) { return b.blend_space(anim::Param{7}, {{1.0f, b.rest()}}); }) ==
+    CHECK(error_of([&](anim::MotionBuilder& b) { return b.blend_space(anim::ParamId{7}, {{1.0f, b.rest()}}); }) ==
           "blend space uses an unknown parameter");
 }
 
@@ -423,8 +423,8 @@ TEST_CASE("Samples with zero weight are skipped, nested blend spaces included, w
     const anim::Clip b = still_clip("b", 2.0f);
     const anim::Clip c = still_clip("c", 10.0f);
     anim::MotionBuilder m{skeleton};
-    const anim::Param outer = m.param("outer");
-    const anim::Param inner = m.param("inner", 0.5f);
+    const anim::ParamId outer = m.param("outer");
+    const anim::ParamId inner = m.param("inner", 0.5f);
     const anim::Motion inner_space = m.blend_space(inner, {{0.0f, m.clip(a)}, {1.0f, m.clip(b)}});
     // The outer space's first sample is itself a blend space; its last sample a blend of a clip and the rest pose.
     const anim::Motion motion =
@@ -448,11 +448,11 @@ TEST_CASE("Samples with zero weight are skipped, nested blend spaces included, w
 }
 
 TEST_CASE("Parameters and masks are strong ids; invalid ids are reported") {
-    static_assert(!std::is_convertible_v<anim::Param, anim::Mask>);
-    static_assert(!std::is_convertible_v<std::uint32_t, anim::Param>);
-    CHECK_FALSE(anim::Param{}.is_valid());
-    CHECK(anim::Param{3}.index() == 3);
-    CHECK(anim::Param{3} == anim::Param{3});
+    static_assert(!std::is_convertible_v<anim::ParamId, anim::MaskId>);
+    static_assert(!std::is_convertible_v<std::uint32_t, anim::ParamId>);
+    CHECK_FALSE(anim::ParamId{}.is_valid());
+    CHECK(anim::ParamId{3}.index() == 3);
+    CHECK(anim::ParamId{3} == anim::ParamId{3});
 
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const auto error_of = [&](auto&& build) {
@@ -461,13 +461,13 @@ TEST_CASE("Parameters and masks are strong ids; invalid ids are reported") {
         REQUIRE_FALSE(program.has_value());
         return program.error().message;
     };
-    CHECK(error_of([](anim::MotionBuilder& m) { return blend(m.rest(), m.rest(), anim::Param{}); }) ==
+    CHECK(error_of([](anim::MotionBuilder& m) { return blend(m.rest(), m.rest(), anim::ParamId{}); }) ==
           "blend weight uses an unknown parameter");
-    CHECK(error_of([](anim::MotionBuilder& m) { return additive(m.rest(), m.rest(), 1.0f, anim::Mask{}); }) ==
+    CHECK(error_of([](anim::MotionBuilder& m) { return additive(m.rest(), m.rest(), 1.0f, anim::MaskId{}); }) ==
           "additive uses an unknown mask");
 
     anim::MotionBuilder m{skeleton};
-    const anim::Param speed = m.param("speed", 0.5f);
+    const anim::ParamId speed = m.param("speed", 0.5f);
     const anim::Program program = compile(m, blend(m.rest(), m.rest(), speed));
     CHECK(program.find_param("speed") == speed);
     CHECK_FALSE(program.find_param("direction").has_value());
@@ -478,7 +478,7 @@ TEST_CASE("clip_weights and joint_delta follow the program like the pose, skippe
     const anim::Clip walk = moving_clip(skeleton, "walk", 2.0f, 0.4f, 1.0f); // hips: 2 m/s along x
     const anim::Clip run = moving_clip(skeleton, "run", 4.0f, 1.2f, 0.0f);   // hips: 4 m/s
     anim::MotionBuilder m{skeleton};
-    const anim::Param speed = m.param("speed", 0.5f);
+    const anim::ParamId speed = m.param("speed", 0.5f);
     // Clip slots: 0 walk, 1 run, 2 walk, 3 run (the third sample), 4 the additive layer (walk).
     const anim::Motion space = m.blend_space(
         speed, {{0.0f, m.clip(walk)}, {1.0f, m.clip(run)}, {2.0f, blend(m.clip(walk), m.clip(run), 0.25f)}});

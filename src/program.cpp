@@ -26,17 +26,18 @@ std::size_t Program::param_count() const noexcept {
     return data_->params.size();
 }
 
-std::string_view Program::param_name(std::size_t index) const noexcept {
-    BYTEE_ANIM_ASSERT(index < data_->params.size(), "parameter {} out of range [0, {})", index, data_->params.size());
-    return data_->params[index].name;
+std::string_view Program::param_name(ParamId param) const noexcept {
+    BYTEE_ANIM_ASSERT(param.is_valid() && param.index() < data_->params.size(), "parameter {} out of range [0, {})",
+                      param.is_valid() ? param.index() : 0u, data_->params.size());
+    return data_->params[param.index()].name;
 }
 
-std::optional<Param> Program::find_param(std::string_view name) const noexcept {
+std::optional<ParamId> Program::find_param(std::string_view name) const noexcept {
     const auto found = std::ranges::find(data_->params, name, &detail::ParamInfo::name);
     if (found == data_->params.end()) {
         return std::nullopt;
     }
-    return Param{static_cast<std::uint32_t>(found - data_->params.begin())};
+    return ParamId{static_cast<std::uint32_t>(found - data_->params.begin())};
 }
 
 std::size_t Program::clip_count() const noexcept {
@@ -108,22 +109,22 @@ void ProgramState::set_clip_time(std::size_t slot, float seconds) noexcept {
     data_->clocks.set_time(slot, seconds);
 }
 
-float ProgramState::sync_phase(std::size_t space) const noexcept {
+float ProgramState::cycle(std::size_t space) const noexcept {
     return data_->clocks.cycle(space);
 }
 
-void ProgramState::set_sync_phase(std::size_t space, float cycle) noexcept {
+void ProgramState::set_cycle(std::size_t space, float cycle) noexcept {
     data_->clocks.set_cycle(space, cycle);
 }
 
-void ProgramState::set(Param param, float value) noexcept {
+void ProgramState::set(ParamId param, float value) noexcept {
     BYTEE_ANIM_ASSERT(param.index() < data_->params.size(), "parameter {} out of range [0, {})", param.index(),
                       data_->params.size());
     data_->params[param.index()] = value;
 }
 
 bool ProgramState::set(std::string_view name, float value) noexcept {
-    const std::optional<Param> param = program_->find_param(name);
+    const std::optional<ParamId> param = program_->find_param(name);
     if (!param) {
         return false;
     }
@@ -131,7 +132,7 @@ bool ProgramState::set(std::string_view name, float value) noexcept {
     return true;
 }
 
-float ProgramState::get(Param param) const noexcept {
+float ProgramState::get(ParamId param) const noexcept {
     BYTEE_ANIM_ASSERT(param.index() < data_->params.size(), "parameter {} out of range [0, {})", param.index(),
                       data_->params.size());
     return data_->params[param.index()];

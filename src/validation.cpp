@@ -1,5 +1,6 @@
 #include "validation.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <initializer_list>
@@ -25,6 +26,16 @@ bool is_clip_time(float time, float duration) noexcept {
 
 bool is_valid_duration(float duration) noexcept {
     return std::isfinite(duration) && duration >= 0.0f;
+}
+
+std::optional<std::string> invalid_mask(std::span<const float> weights, std::size_t joint_count) {
+    if (weights.size() != joint_count) {
+        return std::format("has {} weights, the skeleton {} joints", weights.size(), joint_count);
+    }
+    if (!std::ranges::all_of(weights, is_unit_interval)) {
+        return "weights must be in [0, 1]";
+    }
+    return std::nullopt;
 }
 
 bool is_valid_rest(const math::Transform& rest) noexcept {

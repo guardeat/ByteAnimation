@@ -11,8 +11,8 @@
 //   draw(hero.pose());
 //   for (const anim::CharacterEvent& event : hero.events()) { ... }   // clip events, foot contacts
 //   move_entity(hero.root_motion().translation);
-//   const anim::GoalId look = hero.add_goal(*anim::look_at_goal(skeleton, "head"));   // IK after the animation
-//   std::get<anim::LookAtGoal>(hero.goal(look)).target.target = camera_in_model_space;
+//   const anim::GoalId look = hero.goals().add(*anim::look_at_goal(skeleton, "head"));   // IK after the animation
+//   hero.goals().look_at(look).target = camera_in_model_space;
 //
 // Programs and clips are shared and must outlive the character while it plays them; the character owns only its
 // per-character state (clocks, parameters, poses, the inertializer). Clips played directly are compiled once and
@@ -33,6 +33,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace bytee::anim {
@@ -55,18 +57,23 @@ struct LayerOptions {
     bool additive = false;   // add the layer's difference from the rest pose instead of blending toward it
 };
 
-enum class CharacterEventKind : std::uint8_t {
-    Clip,         // a clip event was crossed (ClipEvent)
-    ContactBegin, // a joint touched down (a foot landed)
-    ContactEnd,   // a joint lifted off
+// A clip event was crossed (ClipEvent).
+struct ClipEventCrossed {
+    std::string_view name; // points into the clip
+};
+// A joint touched down (a foot landed).
+struct ContactBegan {
+    JointIndex joint = 0;
+};
+// A joint lifted off.
+struct ContactEnded {
+    JointIndex joint = 0;
 };
 
 struct CharacterEvent {
-    CharacterEventKind kind = CharacterEventKind::Clip;
-    std::string_view name;           // Clip: the event's name (points into the clip)
-    std::optional<JointIndex> joint; // ContactBegin / ContactEnd: the joint
-    const Clip* clip = nullptr;
-    float weight = 0.0f; // how much the clip contributed when it happened
+    std::variant<ClipEventCrossed, ContactBegan, ContactEnded> what;
+    const Clip* clip = nullptr; // the clip it happened in
+    float weight = 0.0f;        // how much the clip contributed when it happened
 };
 
 struct RootMotion {
@@ -76,8 +83,6 @@ struct RootMotion {
 
 class Character {
 public:
-    using LayerId = std::size_t;
-
     // Events reported per update at most (the buffer is allocated once).
     static constexpr std::size_t k_max_events = 64;
 
@@ -115,8 +120,13 @@ public:
     // The rest pose, no motion. `options.root_motion_joint` must name a joint of `skeleton` (asserted).
     explicit Character(const Skeleton& skeleton, CharacterOptions options = {});
 
+    // Characters move (cached programs and layer states live on the heap); copying one would duplicate its
+    // per-character state and is not supported.
     Character(const Character&) = delete;
     Character& operator=(const Character&) = delete;
+    Character(Character&&) noexcept;
+    Character& operator=(Character&&) noexcept;
+    ~Character();
 
     [[nodiscard]] const Skeleton& skeleton() const noexcept { return *skeleton_; }
 
@@ -132,6 +142,8 @@ public:
     // Adds a layer over the base motion (in order of addition). ErrorCode::InvalidArgument for a program of another
     // skeleton or a mask of the wrong size.
     [[nodiscard]] Result<LayerId> add_layer(std::string name, const Program& program, LayerOptions options = {});
+    // The layer added as `name` (the first, when several share it).
+    [[nodiscard]] std::optional<LayerId> find_layer(std::string_view name) const noexcept;
     void set_layer_weight(LayerId layer, float weight) noexcept;
     [[nodiscard]] ProgramState& layer_state(LayerId layer) noexcept;
 
@@ -145,9 +157,8 @@ public:
     void set_playback_rate(float rate) noexcept { playback_rate_ = rate; }
 
     // Goals (IK) solved after the animation and its fades, in order of addition: targets are reached exactly.
-    GoalId add_goal(Goal goal) { return goals_.add(std::move(goal)); }
-    [[nodiscard]] Goal& goal(GoalId id) noexcept { return goals_.goal(id); }
-    void set_goal_enabled(GoalId id, bool enabled) noexcept { goals_.set_enabled(id, enabled); }
+    [[nodiscard]] Goals& goals() noexcept { return goals_; }
+    [[nodiscard]] const Goals& goals() const noexcept { return goals_; }
 
     // Advances `seconds`: clocks, pose, layers, root motion, the fade, goals and events. No allocation.
     void update(float seconds) noexcept;
@@ -164,6 +175,7 @@ public:
     [[nodiscard]] const Program* program() const noexcept { return state_ ? &state_->program() : nullptr; }
 
 private:
+    [[nodiscard]] Layer& layer(LayerId id) noexcept;
     void update_base(float clip_seconds) noexcept;
     void update_layers(float clip_seconds) noexcept;
     void extract_root_motion() noexcept;

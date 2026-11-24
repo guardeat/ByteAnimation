@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -70,6 +71,15 @@ template <class Value_, class KeyAt_>
     }
     return {};
 }
+
+// A weight that blends: in [0, 1] (false for NaN).
+[[nodiscard]] constexpr bool is_unit_interval(float value) noexcept {
+    return value >= 0.0f && value <= 1.0f;
+}
+
+// What is wrong with `weights` as a per-joint mask for a skeleton of `joint_count` joints ("has 3 weights, the
+// skeleton 4 joints", "weights must be in [0, 1]"), or nothing. MotionBuilder masks and Character layer masks share it.
+[[nodiscard]] std::optional<std::string> invalid_mask(std::span<const float> weights, std::size_t joint_count);
 
 // Checks annotations for a clip of `joint_count` joints lasting `duration` seconds (see Clip::with_annotations).
 [[nodiscard]] Result<void> validate_annotations(const ClipAnnotations& annotations, std::string_view clip_name,

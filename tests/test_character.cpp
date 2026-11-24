@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <variant>
 #include <vector>
 
 namespace anim = bytee::anim;
@@ -48,6 +49,23 @@ TEST_CASE("A character shows the rest pose until it plays something") {
     CHECK(character.state() == nullptr);
     CHECK(character.program() == nullptr);
     CHECK(character.events().empty());
+}
+
+TEST_CASE("Characters move: a vector of them keeps playing after it grows") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    const anim::Clip walk = walking_clip(skeleton);
+    std::vector<anim::Character> crowd;
+    for (int i = 0; i < 8; ++i) { // growing moves the earlier characters
+        crowd.emplace_back(skeleton);
+        REQUIRE(crowd.back().play(walk).has_value()); // a clip program cached inside the character
+        crowd.back().update(0.1f * static_cast<float>(i));
+    }
+    anim::Character alone{skeleton};
+    REQUIRE(alone.play(walk).has_value());
+    alone.update(0.0f);
+    crowd.front().update(0.25f);
+    alone.update(0.25f);
+    CHECK(bytee::tests::max_rotation_error(crowd.front().pose(), alone.pose()) < 1e-6f);
 }
 
 TEST_CASE("play() switches at once and the jump fades out") {
@@ -92,7 +110,7 @@ TEST_CASE("Parameters reach the program and the layers; layers blend or add, mas
     const anim::Clip left = pose_clip(skeleton, "left", 1.0f);
     const anim::Clip right = pose_clip(skeleton, "right", -1.0f);
     anim::MotionBuilder m{skeleton};
-    const anim::Param side = m.param("side");
+    const anim::ParamId side = m.param("side");
     const anim::Program program = *m.compile(blend(m.clip(left), m.clip(right), side));
 
     anim::Character character{skeleton};
@@ -112,14 +130,16 @@ TEST_CASE("Parameters reach the program and the layers; layers blend or add, mas
     const anim::Program nod_program = *nm.compile(nm.clip(nod));
     std::vector<float> head_only(skeleton.joint_count(), 0.0f);
     head_only[joint(skeleton, "head")] = 1.0f;
-    const anim::Character::LayerId nod_layer = *character.add_layer("nod", nod_program, {.mask = head_only});
+    const anim::LayerId nod_layer = *character.add_layer("nod", nod_program, {.mask = head_only});
 
     const anim::Clip turn = pose_clip(skeleton, "turn", 0.3f);
     anim::MotionBuilder tm{skeleton};
     const anim::Program turn_program = *tm.compile(tm.clip(turn));
-    const anim::Character::LayerId turn_layer =
-        *character.add_layer("turn", turn_program, {.weight = 1.0f, .additive = true});
-    CHECK(turn_layer == nod_layer + 1);
+    const anim::LayerId turn_layer = *character.add_layer("turn", turn_program, {.weight = 1.0f, .additive = true});
+    CHECK(turn_layer != nod_layer);
+    CHECK(character.find_layer("turn") == turn_layer);
+    CHECK(character.find_layer("nod") == nod_layer);
+    CHECK_FALSE(character.find_layer("wave").has_value());
 
     character.update(0.016f);
     CHECK(math::approx_same_rotation(character.pose().rotations()[joint(skeleton, "head")],
@@ -134,8 +154,16 @@ TEST_CASE("Parameters reach the program and the layers; layers blend or add, mas
     CHECK(math::approx_same_rotation(character.pose().rotations()[joint(skeleton, "head")],
                                      skeleton.rest_pose()[joint(skeleton, "head")].rotation));
 
+    // Masks follow MotionBuilder's rule (one validation); weights must blend.
     const std::vector<float> wrong(3, 1.0f);
-    CHECK_FALSE(character.add_layer("bad", nod_program, {.mask = wrong}).has_value());
+    CHECK(character.add_layer("bad", nod_program, {.mask = wrong}).error().message ==
+          "layer 'bad': mask has 3 weights, the skeleton 11 joints");
+    std::vector<float> too_heavy(skeleton.joint_count(), 1.0f);
+    too_heavy[0] = 1.5f;
+    CHECK(character.add_layer("bad", nod_program, {.mask = too_heavy}).error().message ==
+          "layer 'bad': mask weights must be in [0, 1]");
+    CHECK(character.add_layer("bad", nod_program, {.weight = 2.0f}).error().message ==
+          "layer 'bad': weight 2 is outside [0, 1]");
 }
 
 TEST_CASE("Events: clip events and contacts are reported when playback crosses them, also over the loop") {
@@ -150,26 +178,26 @@ TEST_CASE("Events: clip events and contacts are reported when playback crosses t
     CHECK(events_after(0.05f).empty());                            // 0 -> 0.05
     std::vector<anim::CharacterEvent> events = events_after(0.1f); // -> 0.15: the foot lands at 0.1
     REQUIRE(events.size() == 1);
-    CHECK(events[0].kind == anim::CharacterEventKind::ContactBegin);
-    CHECK(events[0].joint == joint(skeleton, "left_foot"));
+    REQUIRE(std::holds_alternative<anim::ContactBegan>(events[0].what));
+    CHECK(std::get<anim::ContactBegan>(events[0].what).joint == joint(skeleton, "left_foot"));
     CHECK(events[0].clip == &walk);
     CHECK(events[0].weight == doctest::Approx(1.0f));
     events = events_after(0.15f); // -> 0.3: "step" at 0.25
     REQUIRE(events.size() == 1);
-    CHECK(events[0].kind == anim::CharacterEventKind::Clip);
-    CHECK(events[0].name == "step");
+    REQUIRE(std::holds_alternative<anim::ClipEventCrossed>(events[0].what));
+    CHECK(std::get<anim::ClipEventCrossed>(events[0].what).name == "step");
     events = events_after(0.6f); // -> 0.9: lift-off at 0.4
     REQUIRE(events.size() == 1);
-    CHECK(events[0].kind == anim::CharacterEventKind::ContactEnd);
+    CHECK(std::holds_alternative<anim::ContactEnded>(events[0].what));
     events = events_after(0.3f); // -> 1.2 = 0.2 after the loop: lands again at 0.1
     REQUIRE(events.size() == 1);
-    CHECK(events[0].kind == anim::CharacterEventKind::ContactBegin);
+    CHECK(std::holds_alternative<anim::ContactBegan>(events[0].what));
 
     // Backwards playback crosses them too.
     character.set_playback_rate(-1.0f);
     events = events_after(0.15f); // 0.2 -> 0.05: contact start at 0.1 crossed backwards
     REQUIRE(events.size() == 1);
-    CHECK(events[0].kind == anim::CharacterEventKind::ContactBegin);
+    CHECK(std::holds_alternative<anim::ContactBegan>(events[0].what));
 }
 
 TEST_CASE("Events come from the clips that dominate a blend") {
@@ -179,7 +207,7 @@ TEST_CASE("Events come from the clips that dominate a blend") {
     quiet_builder.duration(1.0f).event("whisper", 0.25f);
     const anim::Clip quiet = *quiet_builder.build();
     anim::MotionBuilder m{skeleton};
-    const anim::Param mix = m.param("mix", 0.2f);
+    const anim::ParamId mix = m.param("mix", 0.2f);
     const anim::Program program = *m.compile(blend(m.clip(walk), m.clip(quiet), mix));
     anim::Character character{skeleton};
     REQUIRE(character.play(program).has_value());
@@ -192,7 +220,8 @@ TEST_CASE("Events come from the clips that dominate a blend") {
     character.set("mix", 0.9f);
     character.update(1.0f); // a whole loop: everything of the dominating clip fires once
     REQUIRE(character.events().size() == 1);
-    CHECK(character.events()[0].name == "whisper");
+    REQUIRE(std::holds_alternative<anim::ClipEventCrossed>(character.events()[0].what));
+    CHECK(std::get<anim::ClipEventCrossed>(character.events()[0].what).name == "whisper");
     character.set("mix", 0.5f);
     character.update(1.0f); // nobody above the threshold: the heaviest (the first) reports
     CHECK(character.events().size() == 3);

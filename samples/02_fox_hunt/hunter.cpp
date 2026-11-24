@@ -41,7 +41,7 @@ Hunter::Hunter(const Species& species)
             hand_ = *hand;
             shoulder_ = goal->chain.root;
             goal->target.keep_end_rotation = false;
-            aim_goal_ = animator_.add_goal(*std::move(goal));
+            aim_goal_ = animator_.goals().add(*std::move(goal));
         }
     }
     animator_.update(0.0f);
@@ -72,8 +72,7 @@ void Hunter::update(float seconds, const HunterInput& input, float heading, math
         // Reach most of the arm's length along the aim, from the shoulder (model space).
         const math::Vec3 aim_model = math::conjugate(placement.rotation) * aim;
         const math::Vec3 shoulder = model_[shoulder_].columns[3].xyz();
-        std::get<anim::TwoBoneGoal>(animator_.goal(*aim_goal_)).target.target =
-            shoulder + aim_model * (0.92f * arm_length_);
+        animator_.goals().two_bone(*aim_goal_).target = shoulder + aim_model * (0.92f * arm_length_);
     }
     animator_.update(seconds);
     placed_ = math::to_mat4(placement);

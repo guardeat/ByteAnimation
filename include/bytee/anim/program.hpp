@@ -47,8 +47,8 @@ public:
     }
 
     [[nodiscard]] std::size_t param_count() const noexcept;
-    [[nodiscard]] std::string_view param_name(std::size_t index) const noexcept;
-    [[nodiscard]] std::optional<Param> find_param(std::string_view name) const noexcept;
+    [[nodiscard]] std::string_view param_name(ParamId param) const noexcept;
+    [[nodiscard]] std::optional<ParamId> find_param(std::string_view name) const noexcept;
 
     // Clip nodes, in the order the program samples them.
     [[nodiscard]] std::size_t clip_count() const noexcept;
@@ -93,10 +93,10 @@ public:
 
     [[nodiscard]] const Program& program() const noexcept { return *program_; }
 
-    void set(Param param, float value) noexcept;
+    void set(ParamId param, float value) noexcept;
     // False (and nothing changes) when the program has no parameter `name`.
     bool set(std::string_view name, float value) noexcept;
-    [[nodiscard]] float get(Param param) const noexcept;
+    [[nodiscard]] float get(ParamId param) const noexcept;
 
     // Seconds into clip `slot` (already wrapped).
     [[nodiscard]] float clip_time(std::size_t slot) const noexcept;
@@ -110,8 +110,8 @@ public:
     void update(float seconds) noexcept;
 
     // A synced blend space's position in its cycle, [0, 1). Setting it moves its clips there at once.
-    [[nodiscard]] float sync_phase(std::size_t space) const noexcept;
-    void set_sync_phase(std::size_t space, float cycle) noexcept;
+    [[nodiscard]] float cycle(std::size_t space) const noexcept;
+    void set_cycle(std::size_t space, float cycle) noexcept;
 
     // Runs the program into `pose` (the program's skeleton joint count; asserted). No allocation.
     void evaluate(Pose& pose) noexcept;

@@ -55,7 +55,7 @@ TEST_CASE("A goal set solves its goals in order; goals can be updated and disabl
     const anim::GoalId reach_id = goals.add(reach);
     const anim::GoalId look_id = goals.add(*anim::look_at_goal(skeleton, "head"));
     CHECK(goals.size() == 2);
-    std::get<anim::LookAtGoal>(goals.goal(look_id)).target.target = Vec3{5, 1.65f, 0};
+    goals.look_at(look_id).target = Vec3{5, 1.65f, 0};
 
     anim::Pose pose{skeleton};
     goals.apply(pose, 0.016f);
@@ -81,7 +81,7 @@ TEST_CASE("Foot placement: feet follow the ground, the pelvis the lowest foot, f
         anim::Goals goals{skeleton};
         anim::FootPlacementGoal feet =
             *anim::foot_placement_goal(skeleton, "hips", {"left_foot", "right_foot"}, std::move(ground));
-        feet.halflife = halflife;
+        feet.settings.halflife = halflife;
         goals.add(std::move(feet));
         anim::Pose pose{skeleton};
         for (int frame = 0; frame < frames; ++frame) {
@@ -124,12 +124,12 @@ TEST_CASE("Foot placement: feet follow the ground, the pelvis the lowest foot, f
 TEST_CASE("Characters apply their goals after the animation") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     anim::Character character{skeleton};
-    const anim::GoalId look = character.add_goal(*anim::look_at_goal(skeleton, "head"));
-    std::get<anim::LookAtGoal>(character.goal(look)).target.target = Vec3{-5, 1.65f, 0}; // 90 degrees to the right
+    const anim::GoalId look = character.goals().add(*anim::look_at_goal(skeleton, "head"));
+    character.goals().look_at(look).target = Vec3{-5, 1.65f, 0}; // 90 degrees to the right
     character.update(0.016f);
     const std::vector<math::Transform> model = model_of(skeleton, character.pose());
     CHECK(math::approx_equal(model[joint(skeleton, "head")].rotation * math::axis::z, -math::axis::x, 1e-4f));
-    character.set_goal_enabled(look, false);
+    character.goals().set_enabled(look, false);
     character.update(0.016f);
     CHECK(math::approx_equal(model_of(skeleton, character.pose())[joint(skeleton, "head")].rotation * math::axis::z,
                              math::axis::z, 1e-4f));

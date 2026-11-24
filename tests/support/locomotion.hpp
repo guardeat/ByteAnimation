@@ -60,8 +60,8 @@ inline anim::Clip sway_clip(const anim::Skeleton& skeleton, std::string name, st
 inline anim::Program compile_locomotion(const anim::Skeleton& skeleton, const anim::Clip& idle, const anim::Clip& walk,
                                         const anim::Clip& run, const anim::Clip& wave) {
     anim::MotionBuilder m{skeleton};
-    const anim::Param speed = m.param("speed", 1.0f);
-    const anim::Param wave_weight = m.param("wave", 0.5f);
+    const anim::ParamId speed = m.param("speed", 1.0f);
+    const anim::ParamId wave_weight = m.param("wave", 0.5f);
     const anim::Motion move =
         m.blend_space(speed, {{0.0f, m.clip(idle)}, {1.5f, m.clip(walk)}, {4.0f, m.clip(run)}}, {.sync = true});
     anim::Result<anim::Program> compiled = m.compile(blend(move, m.clip(wave), wave_weight, m.subtree_mask("spine")));
@@ -102,8 +102,8 @@ struct Locomotion {
         REQUIRE(character.add_layer("nod", nod_program, {.weight = 0.7f, .mask = std::move(head_only)}).has_value());
         const anim::Result<anim::LookAtGoal> look = anim::look_at_goal(skeleton, "head");
         REQUIRE(look.has_value());
-        const anim::GoalId id = character.add_goal(*look);
-        std::get<anim::LookAtGoal>(character.goal(id)).target.target = math::Vec3{2, 1.6f, 3};
+        const anim::GoalId id = character.goals().add(*look);
+        character.goals().look_at(id).target = math::Vec3{2, 1.6f, 3};
     }
 };
 

@@ -55,7 +55,7 @@ Result<FootPlacementGoal> foot_placement_goal(const Skeleton& skeleton, std::str
     if (!pelvis_index) {
         return std::unexpected{pelvis_index.error()};
     }
-    FootPlacementGoal goal{.pelvis = *pelvis_index, .ground = std::move(ground)};
+    FootPlacementGoal goal{.pelvis = *pelvis_index, .legs = {}, .settings = {.ground = std::move(ground)}};
     for (const std::string_view foot : feet) {
         Result<TwoBoneChain> chain = find_two_bone_chain(skeleton, foot);
         if (!chain) {
@@ -66,34 +66,54 @@ Result<FootPlacementGoal> foot_placement_goal(const Skeleton& skeleton, std::str
     return goal;
 }
 
+Goals::FootPlacement::FootPlacement(FootPlacementGoal goal_)
+    : goal(std::move(goal_))
+    , leg_offsets(goal.legs.size(), 0.0f)
+    , feet(goal.legs.size())
+    , normals(goal.legs.size()) {}
+
 Goals::Goals(const Skeleton& skeleton)
-    : skeleton_(&skeleton) {}
+    : skeleton_(&skeleton)
+    , model_(skeleton.joint_count()) {}
 
 GoalId Goals::add(Goal goal) {
-    Entry entry{.goal = std::move(goal)};
-    if (const FootPlacementGoal* feet = std::get_if<FootPlacementGoal>(&entry.goal)) {
-        entry.foot.leg_offsets.assign(feet->legs.size(), 0.0f);
-        entry.foot.feet.resize(feet->legs.size());
-        entry.foot.normals.resize(feet->legs.size());
-    }
+    Entry entry = std::visit(Overloaded{
+                                 [](TwoBoneGoal& two_bone) { return Entry{.goal = std::move(two_bone)}; },
+                                 [](LookAtGoal& look_at) { return Entry{.goal = std::move(look_at)}; },
+                                 [](FootPlacementGoal& feet) { return Entry{.goal = FootPlacement{std::move(feet)}}; },
+                             },
+                             goal);
     entries_.push_back(std::move(entry));
-    model_.resize(skeleton_->joint_count());
     return GoalId{static_cast<std::uint32_t>(entries_.size() - 1)};
 }
 
-Goal& Goals::goal(GoalId id) noexcept {
-    BYTEE_ANIM_ASSERT(id.index() < entries_.size(), "goal {} out of range [0, {})", id.index(), entries_.size());
-    return entries_[id.index()].goal;
+Goals::Entry& Goals::entry(GoalId id) noexcept {
+    BYTEE_ANIM_ASSERT(id.is_valid() && id.index() < entries_.size(), "goal {} out of range [0, {})",
+                      id.is_valid() ? id.index() : 0u, entries_.size());
+    return entries_[id.index()];
 }
 
-const Goal& Goals::goal(GoalId id) const noexcept {
-    BYTEE_ANIM_ASSERT(id.index() < entries_.size(), "goal {} out of range [0, {})", id.index(), entries_.size());
-    return entries_[id.index()].goal;
+template <class Kind_>
+Kind_& Goals::kind(GoalId id) noexcept {
+    Kind_* found = std::get_if<Kind_>(&entry(id).goal);
+    BYTEE_ANIM_ASSERT(found != nullptr, "goal {} is of another kind", id.index());
+    return *found;
+}
+
+TwoBoneTarget& Goals::two_bone(GoalId id) noexcept {
+    return kind<TwoBoneGoal>(id).target;
+}
+
+LookAtTarget& Goals::look_at(GoalId id) noexcept {
+    return kind<LookAtGoal>(id).target;
+}
+
+FootPlacementSettings& Goals::foot_placement(GoalId id) noexcept {
+    return kind<FootPlacement>(id).goal.settings;
 }
 
 void Goals::set_enabled(GoalId id, bool enabled) noexcept {
-    BYTEE_ANIM_ASSERT(id.index() < entries_.size(), "goal {} out of range [0, {})", id.index(), entries_.size());
-    entries_[id.index()].enabled = enabled;
+    entry(id).enabled = enabled;
 }
 
 void Goals::apply(Pose& pose, float seconds) noexcept {
@@ -102,6 +122,7 @@ void Goals::apply(Pose& pose, float seconds) noexcept {
     }
     const Skeleton& skeleton = *skeleton_;
     to_model(skeleton, pose, model_);
+    solved_ = true;
     for (Entry& entry : entries_) {
         if (!entry.enabled) {
             continue;
@@ -110,7 +131,7 @@ void Goals::apply(Pose& pose, float seconds) noexcept {
             Overloaded{
                 [&](const TwoBoneGoal& goal) { solve_two_bone(skeleton, pose, model_, goal.chain, goal.target); },
                 [&](const LookAtGoal& goal) { solve_look_at(skeleton, pose, model_, goal.joint, goal.target); },
-                [&](FootPlacementGoal& goal) { apply_foot_placement(pose, goal, entry.foot, seconds); },
+                [&](FootPlacement& feet) { apply_foot_placement(pose, feet, seconds); },
             },
             entry.goal);
     }
@@ -125,36 +146,38 @@ math::Vec3 Goals::knee_pole(const TwoBoneChain& leg, math::Vec3 knee_direction) 
     return math::length(bend) > 0.01f * math::length(knee - hip) ? bend : knee_direction;
 }
 
-void Goals::apply_foot_placement(Pose& pose, FootPlacementGoal& goal, FootState& state, float seconds) noexcept {
+void Goals::apply_foot_placement(Pose& pose, FootPlacement& state, float seconds) noexcept {
     const Skeleton& skeleton = *skeleton_;
-    const float weight = math::saturate(goal.weight);
-    if (weight <= 0.0f || !goal.ground) {
+    const FootPlacementGoal& goal = state.goal;
+    const FootPlacementSettings& settings = goal.settings;
+    const float weight = math::saturate(settings.weight);
+    if (weight <= 0.0f || !settings.ground) {
         return;
     }
     const std::size_t legs = goal.legs.size();
-    BYTEE_ANIM_ASSERT(legs == state.leg_offsets.size(), "foot placement legs changed after the goal was added");
     // The ground under each foot of the animation; feet over nothing keep their animated height.
     float lowest = std::numeric_limits<float>::infinity();
     for (std::size_t i = 0; i < legs; ++i) {
         state.feet[i] = model_[goal.legs[i].end].translation;
-        const std::optional<GroundHit> hit = goal.ground(state.feet[i]);
+        const std::optional<GroundHit> hit = settings.ground(state.feet[i]);
         const float height = hit ? hit->height : 0.0f;
         state.normals[i] = hit ? math::normalize_or(hit->normal, math::axis::y) : math::axis::y;
-        state.leg_offsets[i] = follow(state.leg_offsets[i], height, goal.halflife, seconds);
+        state.leg_offsets[i] = follow(state.leg_offsets[i], height, settings.halflife, seconds);
         lowest = std::min(lowest, state.leg_offsets[i]);
     }
     if (legs == 0) {
         return;
     }
     // The pelvis follows the lowest foot (so every leg can reach), at most max_pelvis_drop down.
-    state.pelvis_offset = std::max(lowest, -goal.max_pelvis_drop);
+    state.pelvis_offset = std::max(lowest, -settings.max_pelvis_drop);
     translate_in_model(skeleton, pose, model_, goal.pelvis, math::Vec3{0.0f, state.pelvis_offset * weight, 0.0f});
 
     for (std::size_t i = 0; i < legs; ++i) {
-        const math::Quat slope = goal.align_to_ground ? math::from_to(math::axis::y, state.normals[i]) : math::Quat{};
+        const math::Quat slope =
+            settings.align_to_ground ? math::from_to(math::axis::y, state.normals[i]) : math::Quat{};
         solve_two_bone(skeleton, pose, model_, goal.legs[i],
                        {.target = state.feet[i] + math::Vec3{0.0f, state.leg_offsets[i], 0.0f},
-                        .pole = knee_pole(goal.legs[i], goal.knee_direction),
+                        .pole = knee_pole(goal.legs[i], settings.knee_direction),
                         .weight = weight,
                         .keep_end_rotation = true,
                         .end_rotation_offset = math::nlerp(math::Quat{}, slope, weight)});

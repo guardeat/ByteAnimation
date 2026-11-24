@@ -30,7 +30,7 @@ struct BlendNode {
     NodeId a = 0;
     NodeId b = 0;
     Weight weight;
-    std::optional<Mask> mask;
+    std::optional<MaskId> mask;
 };
 
 struct AdditiveNode {
@@ -38,7 +38,7 @@ struct AdditiveNode {
     NodeId layer = 0;
     NodeId reference = 0;
     Weight weight;
-    std::optional<Mask> mask;
+    std::optional<MaskId> mask;
 };
 
 struct BlendSpaceNode {
@@ -47,8 +47,8 @@ struct BlendSpaceNode {
         NodeId motion = 0;
     };
 
-    Param x;
-    std::optional<Param> y; // none: 1D
+    ParamId x;
+    std::optional<ParamId> y; // none: 1D
     std::vector<Sample> samples;
     bool sync = false;
 };

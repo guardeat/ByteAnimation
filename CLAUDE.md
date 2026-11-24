@@ -50,8 +50,10 @@ and standalone: the core depends only on ByteMath. **Performance is a primary go
    clip channels) and is documented where used.
 3. **No sentinel values.** "None" is `std::optional`, an empty span, or a strong id's explicit invalid state — never a
    bare `0xFFFF` / `-1`.
-4. **Strong ids for indices that cross APIs** (`ParamId`, `MaskId`, ...): distinct types, not interchangeable
-   integers. `JointIndex` stays a plain integer (it indexes the hot per-joint arrays directly).
+4. **Strong ids for handles that cross APIs** (`ParamId`, `MaskId`, `GoalId`, `LayerId`: `Id<Tag_>`, one tag type
+   per kind; other modules declare their own tags): distinct types, not interchangeable integers. Positional indices
+   enumerated by a count stay plain integers: `JointIndex` (it indexes the hot per-joint arrays directly), clip slots
+   and blend spaces.
 5. **One implementation per rule.** Validation, instruction interpretation and binary I/O each exist once and are
    shared; copying logic between files is a bug.
 6. **Small units.** Guidelines: a file ≤ ~300 lines, a function ≤ ~50 lines, one responsibility per class. Split by

@@ -110,7 +110,7 @@ TEST_CASE("ProgramState allocates nothing: update, evaluate, clip weights, joint
     anim::Pose pose{locomotion.skeleton};
     std::vector<float> clip_weights(locomotion.program.clip_count());
     std::array<float, anim::k_max_blend_samples> sample_weights{};
-    const anim::Param speed = *locomotion.program.find_param("speed");
+    const anim::ParamId speed = *locomotion.program.find_param("speed");
 
     const auto frame = [&](int index) {
         state.set(speed, speed_at(index));
@@ -151,9 +151,9 @@ TEST_CASE("Goals::apply allocates nothing: two-bone, look-at and foot placement"
     const auto frame = [&](int index) {
         const float t = static_cast<float>(index) * k_frame;
         pose.reset_to_rest(skeleton);
-        std::get<anim::TwoBoneGoal>(goals.goal(reach)).target.target = Vec3{0.1f, 0.3f + 0.1f * std::sin(t), 0.2f};
-        std::get<anim::LookAtGoal>(goals.goal(look)).target.target = Vec3{std::cos(t), 1.6f, 2};
-        std::get<anim::FootPlacementGoal>(goals.goal(feet)).weight = 0.5f + 0.5f * std::sin(t);
+        goals.two_bone(reach).target = Vec3{0.1f, 0.3f + 0.1f * std::sin(t), 0.2f};
+        goals.look_at(look).target = Vec3{std::cos(t), 1.6f, 2};
+        goals.foot_placement(feet).weight = 0.5f + 0.5f * std::sin(t);
         goals.apply(pose, k_frame);
     };
     frame(0); // warm-up

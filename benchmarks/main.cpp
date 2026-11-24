@@ -100,7 +100,7 @@ int main(int argc, char** argv) {
     const anim::Clip clip_b = make_clip(skeleton, engine);
     const anim::Clip clip_c = make_clip(skeleton, engine);
     anim::MotionBuilder m{skeleton};
-    const anim::Param speed = m.param("speed", 0.4f);
+    const anim::ParamId speed = m.param("speed", 0.4f);
     const anim::Motion move = blend(m.clip(clip), m.clip(clip_b), speed);
     const anim::Motion layered = blend(move, m.clip(clip_c), 0.7f, m.subtree_mask(skeleton.name(1)));
     const anim::Program program = *m.compile(additive(layered, m.clip(clip_b, {.speed = 0.5f}), 0.3f));
@@ -113,8 +113,8 @@ int main(int argc, char** argv) {
     });
     // A 2D locomotion blend space: idle in the middle, four directions at speed 1 and 3 (9 samples).
     anim::MotionBuilder space_builder{skeleton};
-    const anim::Param x = space_builder.param("x", 0.7f);
-    const anim::Param y = space_builder.param("y", 1.9f);
+    const anim::ParamId x = space_builder.param("x", 0.7f);
+    const anim::ParamId y = space_builder.param("y", 1.9f);
     std::vector<anim::BlendSample2D> samples{{{0.0f, 0.0f}, space_builder.clip(clip)}};
     for (const float radius : {1.0f, 3.0f}) {
         for (const math::Vec2 direction : {math::Vec2{1, 0}, math::Vec2{-1, 0}, math::Vec2{0, 1}, math::Vec2{0, -1}}) {

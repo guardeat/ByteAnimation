@@ -38,11 +38,11 @@ struct ClipOp {   // push clip slot `slot` at its time
 };
 struct BlendOp { // pop b, a; push a blended toward b
     Weight weight;
-    std::optional<Mask> mask;
+    std::optional<MaskId> mask;
 };
 struct AdditiveOp { // pop reference, layer, base; push base + (layer - reference)
     Weight weight;
-    std::optional<Mask> mask;
+    std::optional<MaskId> mask;
 };
 struct BlendSpaceBeginOp { // compute the sample weights of blend space `space`
     std::uint32_t space = 0;
@@ -72,8 +72,8 @@ struct BlendSpace {
         std::optional<std::uint32_t> synced_slot; // synced spaces: the clip slot of a sample that is a clip
     };
 
-    Param x;
-    std::optional<Param> y;
+    ParamId x;
+    std::optional<ParamId> y;
     std::vector<Sample> samples;
     bool sync = false;
     std::uint32_t first_weight = 0; // where its sample weights start in a state's blend weights
