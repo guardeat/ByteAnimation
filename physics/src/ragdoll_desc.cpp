@@ -25,19 +25,38 @@ namespace {
     return std::nullopt;
 }
 
-// The child that continues the bone: the one carrying the largest subtree (the spine rather than a leg, the
-// forearm rather than a twist helper).
-[[nodiscard]] std::optional<JointIndex> main_child(const Skeleton& skeleton, const std::vector<JointIndex>& children) {
+// The child a joint's bone runs to: of the children at least `min_bone` away, the one that best continues the bone
+// coming into the joint (the spine runs on to the neck, not to an arm; the forearm on to the hand, not to a twist
+// helper); at the root, the one carrying the largest subtree (the spine rather than a leg). Without a child that far,
+// the largest subtree's child (too short for a bone: the joint is skipped).
+[[nodiscard]] std::optional<JointIndex> main_child(const Skeleton& skeleton, const std::vector<math::Transform>& model,
+                                                   JointIndex joint, const std::vector<JointIndex>& children,
+                                                   float min_bone) {
+    const auto offset = [&](JointIndex child) { return model[child].translation - model[joint].translation; };
+    const auto subtree_size = [&](JointIndex child) { return skeleton.subtree_end(child) - child; };
+    const std::optional<math::Vec3> incoming =
+        skeleton.is_root(joint) ? std::nullopt
+                                : std::optional<math::Vec3>{math::normalize_or(
+                                      model[joint].translation - model[skeleton.parent(joint)].translation, {})};
     std::optional<JointIndex> best;
-    std::size_t best_size = 0;
+    float best_score = -2.0f;
     for (const JointIndex child : children) {
-        const std::size_t size = skeleton.subtree_end(child) - child;
-        if (size > best_size) {
+        if (math::length(offset(child)) < min_bone) {
+            continue;
+        }
+        const float score = incoming && math::length(*incoming) > 0.0f
+                                ? math::dot(math::normalize(offset(child)), *incoming)
+                                : static_cast<float>(subtree_size(child)); // root: no incoming direction
+        if (!best || score > best_score) {
             best = child;
-            best_size = size;
+            best_score = score;
         }
     }
-    return best;
+    if (best) {
+        return best;
+    }
+    const auto largest = std::ranges::max_element(children, {}, subtree_size);
+    return largest != children.end() ? std::optional<JointIndex>{*largest} : std::nullopt;
 }
 
 // A part's bone in model space (from its joint along the capsule).
@@ -147,14 +166,16 @@ Result<RagdollDesc> make_ragdoll_desc(const Skeleton& skeleton, const RagdollOpt
         }
 
         RagdollPart part{.joint = joint, .parent = parent};
-        const std::optional<JointIndex> child = main_child(skeleton, children[joint]);
+        const std::optional<JointIndex> child = main_child(skeleton, model, joint, children[joint], min_bone);
         const math::Vec3 to_child = child ? model[*child].translation - model[joint].translation : math::Vec3{};
         const float length = math::length(to_child);
         if (child && length >= min_bone) {
             // A bone: from the joint to its main child.
             part.to = local_direction(joint, to_child);
-        } else if (children[joint].empty() && parent && bone_length[desc.parts[*parent].joint] >= min_bone) {
-            // An end (head, hand, foot): half its parent bone's length, continuing that bone's direction.
+        } else if (children[joint].empty() && parent && skeleton.parent(joint) == desc.parts[*parent].joint &&
+                   bone_length[desc.parts[*parent].joint] >= min_bone) {
+            // An end (head, hand, foot) right below a bone: half that bone's length, continuing its direction. (A leaf
+            // below a skipped short bone — a twist helper's tip — follows its part.)
             const JointIndex parent_joint = desc.parts[*parent].joint;
             const math::Vec3 direction =
                 math::normalize_or(model[joint].translation - model[parent_joint].translation, math::axis::y);

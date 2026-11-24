@@ -51,17 +51,14 @@ TEST_CASE("step() runs whole fixed steps, carries leftover time and runs at most
     CHECK(coarse.step(10.0f) == 8);
     CHECK(coarse.step(0.0f) == 1);
     CHECK(coarse.step(0.0f) == 0);
-
-    // A step that is not positive falls back to 60 Hz.
-    const anim::PhysicsWorld fallback{{.time_step = 0.0f}};
-    CHECK(fallback.time_step() == k_frame);
+    // A time step that is not positive is a programmer error (asserted; see the death tests).
 }
 
 TEST_CASE("Destroying a ragdoll removes its bodies and its root anchor from the world") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
     anim::PhysicsWorld world;
-    world.add_ground(0.0f);
+    REQUIRE(world.add_ground(0.0f).has_value());
     const std::size_t static_bodies = world.body_count(); // the ground
     CHECK(static_bodies == 1);
     {
@@ -99,13 +96,13 @@ TEST_CASE("Two ragdolls far apart in one world fall independently, as each would
     const math::Transform right{.translation = {5, 0.5f, 0}};
 
     anim::PhysicsWorld shared;
-    shared.add_ground(0.0f);
+    REQUIRE(shared.add_ground(0.0f).has_value());
     const anim::Ragdoll a = *shared.create_ragdoll(skeleton, desc, left, anim::Pose{skeleton});
     anim::Ragdoll b = *shared.create_ragdoll(skeleton, desc, right, anim::Pose{skeleton});
     b.add_impulse(joint(skeleton, "head"), {0, 0, -30}); // only b is pushed
 
     anim::PhysicsWorld alone;
-    alone.add_ground(0.0f);
+    REQUIRE(alone.add_ground(0.0f).has_value());
     const anim::Ragdoll lone = *alone.create_ragdoll(skeleton, desc, left, anim::Pose{skeleton});
 
     step_for(shared, 4.0f);
@@ -127,10 +124,10 @@ TEST_CASE("A ragdoll dropped on a box comes to rest on top of it") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
     anim::PhysicsWorld world;
-    world.add_ground(0.0f);
+    REQUIRE(world.add_ground(0.0f).has_value());
     constexpr float k_top = 0.5f;
     // Wide enough that the body toppling from its feet (1.65 m tall) still lands on it.
-    world.add_box({.translation = {0, 0.5f * k_top, 0}}, {2.5f, 0.5f * k_top, 2.5f});
+    REQUIRE(world.add_box({.translation = {0, 0.5f * k_top, 0}}, {2.5f, 0.5f * k_top, 2.5f}).has_value());
     CHECK(world.body_count() == 2);
     const math::Transform placement{.translation = {0, 1.0f, 0}}; // the feet start above the box
     anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, placement, anim::Pose{skeleton});

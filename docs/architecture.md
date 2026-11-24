@@ -20,8 +20,8 @@ bytee::math (ByteMath, sibling directory)
 bytee::anim            core: skeleton, pose, clips, pose algebra, character, goals       (step 1+)
    ↑
 bytee::anim_physics    Jolt: physics world, ragdolls, stiffness motors, reactions        (steps 12-14)
-   ↑
 bytee::anim_importer   glTF → skeleton, skins, clips (cgltf, private)                     (step 4)
+                       (both depend on the core only; neither on the other)
 samples/               ByteRender samples (01_clip_player)                                (step 5)
 ```
 ```
@@ -323,19 +323,25 @@ Jolt Physics (v5.6.0, FetchContent, SHA-256 pinned) is linked privately: no Jolt
 debug renderer, profiler or floating-point exception traps; on macOS its archive is created without ar's symbol table
 step so empty object files (from the disabled features) do not warn.
 
-- **`PhysicsWorld{gravity, time_step, max_bodies}`** (meters): Jolt's system with a single-threaded job system (the
-  simulation runs on the calling thread; deterministic for the same inputs; no internal threads), `add_ground`,
-  `add_box`, `step(seconds)` in fixed steps (at most 8 per call; a long hitch drops time instead of building a
-  backlog), `create_ragdoll`. A world outlives its ragdolls.
+- **`PhysicsWorld{gravity, time_step, max_bodies}`** (meters; a time step that is not positive asserts): Jolt's
+  system with a single-threaded job system (the simulation runs on the calling thread; deterministic for the same
+  inputs; no internal threads), `add_ground` / `add_box` (`Result`: `CapacityExceeded` when the world is full),
+  `step(seconds)` in fixed steps (at most 8 per call; a long hitch drops time, keeping at most one step owed),
+  `create_ragdoll` (`CapacityExceeded` likewise). A world outlives its ragdolls.
 - **Jolt's process-wide registry** (allocator hooks, type factory) is the module's single exception to "no global
   state": a reference-counted lease (`detail::JoltRuntime`) held by every world; users never see it. Jolt's trace
   messages go to stderr, so the zero-noise checks catch them.
 - **`make_ragdoll_desc(skeleton, {meters_per_unit, total_mass, min_bone_fraction, radius_fraction, swing_limit,
   twist_limit})`** → `RagdollDesc` (plain data, editable): the pelvis is the first joint with two or more children
   (root and armature nodes above it get no body); below it every bone of at least the minimum length becomes a capsule
-  from its joint to its main child (largest subtree); end joints (head, hands, feet) get a capsule continuing their
-  parent's bone; short bones (twist helpers, fingers) follow their parent part. Mass by capsule volume; swing-twist
-  limits at every joint (twist about the bone).
+  spanning exactly the bone from its joint to its main child — of the children far enough away to be bones, the one
+  that best continues the bone coming in (the spine runs on to the neck, not to an arm; at the root, the largest
+  subtree); end joints (head, hands, feet) right below a bone get a capsule continuing it; short bones (twist
+  helpers, fingers) and leaves below them follow their parent part. Mass by capsule volume; swing-twist limits at
+  every joint (twist about the bone).
+- **`validate_ragdoll_desc(skeleton, desc)`** (one function, separate from building the bodies; `create_ragdoll` runs
+  it): one root part first, parents before children and up the skeleton, one part per joint, finite capsules with a
+  radius, positive masses, limits in range, sensible settings — errors name the part and the problem.
 - **`Ragdoll`** (move-only; removes its bodies when destroyed): each body's transform *is* its joint's transform
   (the capsule is offset along the bone), so poses map both ways without extra frames. `set_pose(pose, placement)`
   teleports; `read_pose(pose, placement)` writes the simulated transforms of part joints into a pose and keeps the
@@ -351,8 +357,8 @@ step so empty object files (from the disabled features) do not warn.
   Options: `hinges`, `hinge_bend`, `hinge_extension`, `forward`.
 - **Stiffness motors** (`Ragdoll::drive(target, placement)`, once per frame before `step`): every part's joint motor
   pulls the part's rotation relative to its parent part toward the target pose's; the spring frequency is the joint's
-  stiffness × `RagdollDesc::motor_frequency` (20 Hz, below Jolt's limit of half the step rate; critically damped by
-  default, `motor_damping`), stiffness 0 turns the motor off. The root part has no joint above it: a six-axis
+  stiffness × `RagdollDesc::motors.frequency` (20 Hz, below Jolt's limit of half the step rate; critically damped by
+  default, `motors.damping`), stiffness 0 turns the motor off. The root part has no joint above it: a six-axis
   constraint to the fixed world (`detail::RootAnchor`, framed at the root's transform at creation) carries motors
   of the same kind toward the root's target transform (1: held in place, sagging millimeters under the body's weight;
   0: free). Every drive is a Jolt constraint motor, so the solver resolves them together with the joints: root
@@ -369,11 +375,14 @@ step so empty object files (from the disabled features) do not warn.
     held joints show the animation and weakened ones the simulation.
   - `hit(joint, impulse)` pushes the part and dips stiffness around the joint: the hit joint drops to
     `hit_stiffness`, the dip shrinks by `hit_spread` per joint of distance (along the skeleton) and recovers
-    linearly over `recovery_time`. A hit changing the whole body's velocity by `knock_down_speed` (|impulse| / mass)
-    or more knocks the character down instead; `fall()` does so directly.
+    linearly over `recovery_time` (a hit counts fully for the frame it lands). A hit changing the whole body's velocity
+    by `knock_down_speed` (|impulse| / mass) or more knocks the character down instead; `fall()` does so directly.
+    Falling and lying characters are only pushed; while getting up, a knock-down hit drops the character again and a
+    lighter one is absorbed by the get-up blend.
   - **Falling** — the root is released, every joint keeps at most `fall_stiffness` (muscle tone); the output is the
-    simulation. When the fastest part stays under `settle_speed` for `settle_time`, the character is **Lying**: its
-    `facing()` (`Facing::Up` / `Down`, from the root's forward) tells which get-up clip to play.
+    simulation. When the fastest part stays under `settle_speed` for `settle_time`, the character is **Lying**: every
+    motor relaxes (so the bodies can sleep) and `facing()` (`Facing::Up` / `Down`, from the root's forward) tells
+    which get-up clip to play.
   - **GettingUp** — `get_up()` (or `get_up_delay` seconds after lying down) moves the placement under the body (its
     horizontal position and heading, the height kept) and blends from the lying pose to the animation over
     `get_up_time` (smoothstep); the ragdoll follows the blended pose. Then Animated again.

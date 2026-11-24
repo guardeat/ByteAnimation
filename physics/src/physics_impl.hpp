@@ -25,7 +25,7 @@ struct PhysicsWorldImpl {
     JPH::TempAllocatorImpl temp_allocator{16 * 1024 * 1024};
     JPH::JobSystemSingleThreaded job_system{JPH::cMaxPhysicsJobs};
     JPH::PhysicsSystem system;
-    float time_step = 1.0f / 60.0f;
+    float time_step = 0.0f;                      // from the desc
     float leftover = 0.0f;                       // simulated time owed to the next step() call
     JPH::CollisionGroup::GroupID next_group = 0; // each ragdoll filters its own parent / child pairs
 };
@@ -53,8 +53,7 @@ struct RagdollImpl {
     const Skeleton* skeleton = nullptr;
     float meters_per_unit = 1.0f;
     float mass = 0.0f; // kg, all parts
-    float motor_frequency = 20.0f;
-    float motor_damping = 1.0f;
+    RagdollMotors motors;
     JPH::Ref<JPH::RagdollSettings> settings;
     JPH::Ref<JPH::Ragdoll> ragdoll;
     std::vector<std::optional<std::size_t>> part_of_joint; // per skeleton joint: its part or its nearest ancestor's

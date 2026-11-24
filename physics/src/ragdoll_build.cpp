@@ -5,14 +5,11 @@
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Skeleton/Skeleton.h>
 #include <algorithm>
-#include <numbers>
 #include <utility>
 
 namespace bytee::anim {
 
 namespace {
-
-constexpr float k_pi = std::numbers::pi_v<float>;
 
 // The capsule of `part` in its joint's frame, in meters.
 JPH::Ref<JPH::ShapeSettings> capsule_of(const RagdollPart& part, float meters_per_unit) {
@@ -20,22 +17,12 @@ JPH::Ref<JPH::ShapeSettings> capsule_of(const RagdollPart& part, float meters_pe
     const math::Vec3 to = part.to * meters_per_unit;
     const float radius = part.radius * meters_per_unit;
     const float length = math::distance(from, to);
-    // Jolt capsules run along +Y; the caps add the radius at both ends.
-    const float half_height = std::max(0.5f * length - 0.5f * radius, 1e-3f);
+    // Jolt capsules run along +Y; the caps add the radius at both ends, so the cylinder is the bone minus two radii:
+    // the capsule spans the bone exactly (a sphere when the bone is shorter than its diameter).
+    const float half_height = std::max(0.5f * length - radius, 1e-3f);
     const math::Quat along = math::from_to(math::axis::y, math::normalize_or(to - from, math::axis::y));
     return new JPH::RotatedTranslatedShapeSettings(detail::to_jolt((from + to) * 0.5f), detail::to_jolt(along),
                                                    new JPH::CapsuleShapeSettings(half_height, radius));
-}
-
-// Limits Jolt accepts: swing within [0, pi], twist and hinge ranges containing the rest pose (0) within [-pi, pi].
-[[nodiscard]] bool limits_are_valid(const JointLimits& limits) {
-    if (const auto* swing_twist = std::get_if<SwingTwistLimits>(&limits)) {
-        return swing_twist->swing >= 0.0f && swing_twist->swing <= k_pi && swing_twist->twist_min >= -k_pi &&
-               swing_twist->twist_min <= 0.0f && swing_twist->twist_max >= 0.0f && swing_twist->twist_max <= k_pi;
-    }
-    const HingeLimits& hinge = std::get<HingeLimits>(limits);
-    return math::length(hinge.axis) > 1e-6f && hinge.min >= -k_pi && hinge.min <= 0.0f && hinge.max >= 0.0f &&
-           hinge.max <= k_pi;
 }
 
 // A swing-twist joint at the part's joint: twisting about the bone, swinging away from it.
@@ -115,26 +102,19 @@ void find_motors(detail::RagdollImpl& impl, const RagdollDesc& desc, const math:
 
 Result<Ragdoll> PhysicsWorld::create_ragdoll(const Skeleton& skeleton, const RagdollDesc& desc,
                                              const math::Transform& placement, const Pose& pose) {
-    if (desc.skeleton_fingerprint != skeleton.fingerprint()) {
-        return make_error(ErrorCode::InvalidArgument, "create_ragdoll: the desc was made for another skeleton");
+    if (Result<void> valid = validate_ragdoll_desc(skeleton, desc); !valid) {
+        return std::unexpected{std::move(valid).error()};
     }
     if (pose.joint_count() != skeleton.joint_count()) {
         return make_error(ErrorCode::InvalidArgument, "create_ragdoll: the pose has {} joints, the skeleton {}",
                           pose.joint_count(), skeleton.joint_count());
-    }
-    if (desc.parts.empty()) {
-        return make_error(ErrorCode::InvalidArgument, "create_ragdoll: the desc has no parts");
-    }
-    if (!(desc.motor_frequency >= 0.0f) || !(desc.motor_damping >= 0.0f)) {
-        return make_error(ErrorCode::InvalidArgument, "create_ragdoll: motor frequency and damping must be >= 0");
     }
 
     auto impl = std::make_unique<detail::RagdollImpl>();
     impl->world = impl_.get();
     impl->skeleton = &skeleton;
     impl->meters_per_unit = desc.meters_per_unit;
-    impl->motor_frequency = desc.motor_frequency;
-    impl->motor_damping = desc.motor_damping;
+    impl->motors = desc.motors;
     impl->part_of_joint.assign(skeleton.joint_count(), std::nullopt);
     impl->matrices.resize(desc.parts.size());
     impl->model.resize(skeleton.joint_count());
@@ -147,10 +127,6 @@ Result<Ragdoll> PhysicsWorld::create_ragdoll(const Skeleton& skeleton, const Rag
     impl->settings->mParts.resize(desc.parts.size());
     for (std::size_t i = 0; i < desc.parts.size(); ++i) {
         const RagdollPart& part = desc.parts[i];
-        if (part.joint >= skeleton.joint_count() || (part.parent && *part.parent >= i) ||
-            !limits_are_valid(part.limits)) {
-            return make_error(ErrorCode::InvalidArgument, "create_ragdoll: part {} is not valid for this skeleton", i);
-        }
         jolt_skeleton->AddJoint(std::string{skeleton.name(part.joint)},
                                 part.parent ? static_cast<int>(*part.parent) : -1);
         impl->part_of_joint[part.joint] = i;
@@ -185,7 +161,7 @@ Result<Ragdoll> PhysicsWorld::create_ragdoll(const Skeleton& skeleton, const Rag
     impl->settings->CalculateConstraintIndexToBodyIdxPair();
     impl->ragdoll = impl->settings->CreateRagdoll(impl_->next_group++, 0, &impl_->system);
     if (impl->ragdoll == nullptr) {
-        return make_error(ErrorCode::InvalidArgument, "create_ragdoll: the world has no room for {} more bodies",
+        return make_error(ErrorCode::CapacityExceeded, "create_ragdoll: the world has no room for {} more bodies",
                           desc.parts.size());
     }
     impl->ragdoll->AddToPhysicsSystem(JPH::EActivation::Activate);

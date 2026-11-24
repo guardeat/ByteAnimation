@@ -63,21 +63,19 @@ TEST_CASE("Joints without a part follow their nearest part and keep their animat
     animated.rotations()[root] = math::from_axis_angle(math::axis::y, 0.4f);
     animated.rotations()[helper] = math::from_axis_angle(math::axis::x, 0.3f);
     anim::PhysicsWorld world;
-    world.add_ground(0.0f);
+    REQUIRE(world.add_ground(0.0f).has_value());
     const math::Transform placement{.translation = {0, 0.5f, 0}};
     anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, placement, animated);
 
     CHECK(desc.parts[0].joint == joint(skeleton, "hips"));    // the pelvis is the root part, not the root node
     CHECK_FALSE(ragdoll.part_of(root).has_value());           // above the pelvis: no part at all
     CHECK(ragdoll.part_of(helper) == ragdoll.part_of(spine)); // a 2 cm bone: it follows the spine's part
-    // Pins current behaviour; R3 changes it: a leaf below a skipped short bone still gets an end capsule (half its
-    // nearest part's bone, here the spine's), so a twist helper's tip becomes a body of its own.
-    REQUIRE(ragdoll.part_of(tip).has_value());
-    CHECK(ragdoll.part_joint(*ragdoll.part_of(tip)) == tip);
-    CHECK(part_at(desc, tip).parent == ragdoll.part_of(spine));
-    // Pins current behaviour; R3 changes it: the spine's bone runs to its "main child", the child with the largest
-    // subtree, which is the left upper arm (3 joints) rather than the head (1).
-    CHECK(math::approx_equal(part_at(desc, spine).to, Vec3{0.2f, 0.3f, 0}, k_axis_tolerance));
+    // A leaf below a skipped short bone (a twist helper's tip) follows the part too: end capsules only continue a
+    // real bone.
+    CHECK(ragdoll.part_of(tip) == ragdoll.part_of(spine));
+    // The spine's bone runs on to the head, the child that continues it (not to an arm, the largest subtree).
+    CHECK(math::approx_equal(part_at(desc, spine).to, skeleton.rest_pose()[joint(skeleton, "head")].translation,
+                             k_axis_tolerance));
 
     step_for(world, 0.5f); // falling: every part moves
     anim::Pose read = animated;
@@ -185,7 +183,7 @@ TEST_CASE("A centimeter rig with meters_per_unit 0.01 behaves like the same rig 
     const math::Transform placement{.translation = {0, 0.5f, 0}};
     const auto hips_after = [&](const anim::Skeleton& skeleton, const anim::RagdollDesc& desc, float seconds) {
         anim::PhysicsWorld world;
-        world.add_ground(0.0f);
+        REQUIRE(world.add_ground(0.0f).has_value());
         const anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, placement, anim::Pose{skeleton});
         CHECK(ragdoll.mass() == doctest::Approx(k_mass));
         step_for(world, seconds);
@@ -203,7 +201,7 @@ TEST_CASE("A centimeter rig with meters_per_unit 0.01 behaves like the same rig 
     CHECK(hips_after(centimeters, desc_cm, 4.0f).y == doctest::Approx(lying_m.y).epsilon(k_rest / lying_m.y));
 }
 
-TEST_CASE("A part's capsule reaches past its bone by half a radius") {
+TEST_CASE("A part's capsule spans its bone exactly") {
     // One vertical part, hand made: its joint at the top, the bone running 1 m down.
     constexpr float k_length = 1.0f;
     constexpr float k_radius = 0.2f;
@@ -212,17 +210,15 @@ TEST_CASE("A part's capsule reaches past its bone by half a radius") {
     const anim::RagdollDesc desc{.skeleton_fingerprint = skeleton.fingerprint(),
                                  .parts = {{.from = {}, .to = {0, -k_length, 0}, .radius = k_radius}}};
     anim::PhysicsWorld world;
-    world.add_ground(0.0f);
+    REQUIRE(world.add_ground(0.0f).has_value());
     const math::Transform placement{.translation = {0, 2.0f, 0}};
     const anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, placement, anim::Pose{skeleton});
     step_for(world, 2.0f); // it drops 0.8 m and stands on its lower cap, balanced exactly above it
     anim::Pose pose{skeleton};
     ragdoll.read_pose(pose, placement);
     CHECK(math::angle_between(pose.rotations()[0], math::Quat{}) < 0.01f); // still upright
-    // Pins current behaviour; R3 changes it: the capsule is k_length + k_radius long overall (its half height is
-    // (length - radius) / 2), centered on the bone, so its lower end is k_length + k_radius / 2 below the joint
-    // instead of k_length (the bone's end).
-    constexpr float k_expected = k_length + 0.5f * k_radius;
+    // The capsule spans the bone exactly: its lower end is the bone's end, k_length below the joint.
+    constexpr float k_expected = k_length;
     CHECK(joint_in_world(skeleton, ragdoll, placement, 0).y ==
           doctest::Approx(k_expected).epsilon(k_slop / k_expected));
 }

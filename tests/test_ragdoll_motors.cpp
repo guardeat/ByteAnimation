@@ -109,22 +109,57 @@ TEST_CASE("A held root follows its target; a free one falls") {
     // The root's motors hold the whole body up: it sags a few millimeters under the body's weight.
     const anim::Pose held = simulate_driven(skeleton, target, 2.0f, placement);
     CHECK(math::approx_equal(held.translations()[hips], target.translations()[hips], 0.015f));
-    CHECK(math::angle_between(held.rotations()[hips], math::Quat{}) < 0.03f);
+    constexpr float k_settling_tilt = 0.05f; // radians: the body still sways a little from the 36 cm jump at the start
+    CHECK(math::angle_between(held.rotations()[hips], math::Quat{}) < k_settling_tilt);
 
     target.stiffness()[hips] = 0.0f; // the rest of the body still holds its pose, but nothing holds it up
     const anim::Pose free = simulate_driven(skeleton, target, 1.0f, placement);
     CHECK(free.translations()[hips].y < 1.0f - 3.0f); // falling for a second: about 4.9 m
 }
 
-TEST_CASE("Invalid limits and motor settings are refused") {
+TEST_CASE("Ragdoll descs are validated: the problem and the part are named, create_ragdoll refuses them") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
-    anim::PhysicsWorld world;
-    anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
-    desc.parts[1].limits = anim::HingeLimits{.min = 0.2f}; // the rest pose (0) is outside [0.2, 150 deg]
-    CHECK(world.create_ragdoll(skeleton, desc, {}, anim::Pose{skeleton}).error().message ==
-          "create_ragdoll: part 1 is not valid for this skeleton");
-    desc = *anim::make_ragdoll_desc(skeleton);
-    desc.motor_frequency = -1.0f;
-    CHECK(world.create_ragdoll(skeleton, desc, {}, anim::Pose{skeleton}).error().message ==
-          "create_ragdoll: motor frequency and damping must be >= 0");
+    const anim::RagdollDesc good = *anim::make_ragdoll_desc(skeleton);
+    REQUIRE(anim::validate_ragdoll_desc(skeleton, good).has_value());
+    const auto problem = [&](auto&& change) {
+        anim::RagdollDesc desc = good;
+        change(desc);
+        const anim::Result<void> valid = anim::validate_ragdoll_desc(skeleton, desc);
+        REQUIRE_FALSE(valid.has_value());
+        anim::PhysicsWorld world;
+        CHECK(world.create_ragdoll(skeleton, desc, {}, anim::Pose{skeleton}).error().message == valid.error().message);
+        return valid.error().message;
+    };
+    CHECK(problem([](anim::RagdollDesc& desc) { desc.parts[1].limits = anim::HingeLimits{.min = 0.2f}; }) ==
+          "ragdoll desc: part 1: hinge limits outside [-pi, 0] / [0, pi]");
+    CHECK(problem([](anim::RagdollDesc& desc) { desc.motors.frequency = -1.0f; }) ==
+          "ragdoll desc: motor frequency and damping must be >= 0");
+    CHECK(problem([](anim::RagdollDesc& desc) {
+              desc.parts[2].joint = desc.parts[1].joint;
+          }).ends_with("already has a part"));
+    CHECK(problem([](anim::RagdollDesc& desc) { desc.parts[1].parent.reset(); }) ==
+          "ragdoll desc: part 1: only the first part may be a root");
+    CHECK(problem([](anim::RagdollDesc& desc) { desc.parts[0].parent = 1; }) ==
+          "ragdoll desc: part 0: the first part is the root: it has no parent");
+    CHECK(problem([](anim::RagdollDesc& desc) { desc.parts[1].mass = 0.0f; }) ==
+          "ragdoll desc: part 1: its mass 0 is not positive");
+    CHECK(problem([](anim::RagdollDesc& desc) { desc.parts[1].radius = 0.0f; }) ==
+          "ragdoll desc: part 1: its capsule is not finite or has no radius");
+    CHECK(problem([](anim::RagdollDesc& desc) { desc.meters_per_unit = 0.0f; }) ==
+          "ragdoll desc: meters_per_unit 0 is not positive");
+    CHECK(problem([](anim::RagdollDesc& desc) { desc.parts.clear(); }) == "ragdoll desc: no parts");
+    // A parent part must be up the skeleton: the right knee hanging from the left leg's part (an earlier part).
+    const anim::JointIndex knee = joint(skeleton, "right_knee");
+    const anim::JointIndex left_leg = joint(skeleton, "left_leg");
+    CHECK(problem([&](anim::RagdollDesc& desc) {
+              for (anim::RagdollPart& part : desc.parts) {
+                  if (part.joint == knee) {
+                      for (std::size_t p = 0; p < desc.parts.size(); ++p) {
+                          if (desc.parts[p].joint == left_leg) {
+                              part.parent = p;
+                          }
+                      }
+                  }
+              }
+          }).ends_with("its parent part's joint 'left_leg' is not an ancestor of 'right_knee'"));
 }

@@ -36,7 +36,11 @@ anim::Result<std::unique_ptr<Game>> Game::create(const std::filesystem::path& as
     if (!gun) {
         return anim::make_error(anim::ErrorCode::InvalidData, "cannot upload the gun: {}", gun.error().message());
     }
-    return std::make_unique<Game>(*std::move(hunter), *std::move(fox), *gun);
+    auto game = std::make_unique<Game>(*std::move(hunter), *std::move(fox), *gun);
+    if (anim::Result<void> ground = game->world_.add_ground(0.0f); !ground) {
+        return std::unexpected{std::move(ground).error()};
+    }
+    return game;
 }
 
 Game::Game(Species hunter, Species fox, MeshId gun)
@@ -44,7 +48,6 @@ Game::Game(Species hunter, Species fox, MeshId gun)
     , fox_species_(std::move(fox))
     , gun_mesh_(gun)
     , hunter_(hunter_species_) {
-    world_.add_ground(0.0f);
     spawn_foxes();
     camera_.update({}, hunter_.position());
 }

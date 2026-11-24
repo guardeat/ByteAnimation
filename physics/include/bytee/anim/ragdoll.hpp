@@ -64,14 +64,18 @@ struct RagdollPart {
     JointLimits limits;
 };
 
+// Joint motors (Ragdoll::drive): a spring of `frequency` (Hz) at stiffness 1, with this damping ratio (1: critically
+// damped). Springs are mass-independent: the same stiffness feels the same on any character.
+struct RagdollMotors {
+    float frequency = 20.0f;
+    float damping = 1.0f;
+};
+
 struct RagdollDesc {
     std::uint64_t skeleton_fingerprint = 0;
     float meters_per_unit = 1.0f;
     std::vector<RagdollPart> parts; // parents first
-    // Joint motors (Ragdoll::drive): a spring of this frequency (Hz) at stiffness 1, with this damping ratio
-    // (1: critically damped). Springs are mass-independent: the same stiffness feels the same on any character.
-    float motor_frequency = 20.0f;
-    float motor_damping = 1.0f;
+    RagdollMotors motors;
 };
 
 struct RagdollOptions {
@@ -98,6 +102,11 @@ struct RagdollOptions {
 // consecutive bones (knee, elbow); every other joint is a swing-twist joint.
 // ErrorCode::InvalidData when the skeleton has no branching joint or no bone long enough.
 [[nodiscard]] Result<RagdollDesc> make_ragdoll_desc(const Skeleton& skeleton, const RagdollOptions& options = {});
+
+// Checks a desc (generated, then perhaps edited) for `skeleton`: its parts (one root first, parents before children and
+// up the skeleton, one part per joint, finite capsules with a radius, positive masses, limits in range) and its
+// settings. ErrorCode::InvalidArgument naming the part and the problem. create_ragdoll runs it.
+[[nodiscard]] Result<void> validate_ragdoll_desc(const Skeleton& skeleton, const RagdollDesc& desc);
 
 namespace detail {
 struct RagdollImpl;
@@ -133,7 +142,7 @@ public:
     // Powered ragdoll: pulls every part toward `target` placed at `placement`, as hard as the target's stiffness says.
     // Each part's joint motor drives the part's rotation relative to its parent part toward the target's; the root
     // part (no joint above it) is anchored to the world by six motors pulling it toward its target transform. Motors
-    // are springs of frequency stiffness * desc.motor_frequency, solved with the joints (stiffness 0 turns them off:
+    // are springs of frequency stiffness * desc.motors.frequency, solved with the joints (stiffness 0 turns them off:
     // a limp joint, a free root). Call once per frame before PhysicsWorld::step; never calling it leaves the ragdoll
     // limp. No allocation.
     void drive(const Pose& target, const math::Transform& placement) noexcept;

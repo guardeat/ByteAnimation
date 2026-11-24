@@ -49,7 +49,7 @@ struct ReactionScene {
 
     explicit ReactionScene(const anim::ReactionOptions& options = {},
                            const math::Transform& placement = {.translation = {0, 0.4f, 0}}) {
-        world.add_ground(0.0f);
+        REQUIRE(world.add_ground(0.0f).has_value());
         const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
         reactions.emplace(*world.create_ragdoll(skeleton, desc, placement, animated), skeleton, placement, options);
     }

@@ -12,8 +12,8 @@ JPH::EMotorState configure_motor(JPH::MotorSettings& motor, float stiffness, con
     if (stiffness <= 0.0f) {
         return JPH::EMotorState::Off;
     }
-    motor.mSpringSettings = JPH::SpringSettings{JPH::ESpringMode::FrequencyAndDamping, stiffness * impl.motor_frequency,
-                                                impl.motor_damping};
+    motor.mSpringSettings = JPH::SpringSettings{JPH::ESpringMode::FrequencyAndDamping,
+                                                stiffness * impl.motors.frequency, impl.motors.damping};
     return JPH::EMotorState::Position;
 }
 

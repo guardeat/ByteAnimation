@@ -90,31 +90,37 @@ TEST_CASE("Hits while falling only push; a knock-down hit does not restart the f
     CHECK(head_z(pushed) < head_z(untouched) - 0.05f);
 }
 
-TEST_CASE("While getting up, hits neither dip stiffness nor knock down; fall() drops the character again") {
+TEST_CASE("While getting up, a light hit is absorbed and a hard one knocks the character back down") {
     Scene scene{{.get_up_delay = std::nullopt, .get_up_time = 1.0f}};
     start_getting_up(scene);
     const anim::JointIndex head = joint(scene.skeleton, "head");
-    // Pins current behaviour; R3 changes it: hit() ignores every state but Animated, even a knock-down hit, while
-    // fall() also works from GettingUp; and getting up places the ragdoll every frame, so the push is erased.
-    scene.reactions->hit(head, k_knock_down);
+    scene.reactions->hit(head, k_light_push); // the get-up blend places the ragdoll every frame: nothing to dip
     CHECK(scene.reactions->state() == State::GettingUp);
     CHECK(scene.reactions->hit_stiffness(head) == 1.0f);
     scene.run(0.1f);
     CHECK(scene.reactions->state() == State::GettingUp);
 
+    scene.reactions->hit(head, k_knock_down);
+    CHECK(scene.reactions->state() == State::Falling);
+    CHECK(scene.run_until(State::Lying, k_lie_down_time));
+}
+
+TEST_CASE("fall() drops a character that is getting up") {
+    Scene scene{{.get_up_delay = std::nullopt, .get_up_time = 1.0f}};
+    start_getting_up(scene);
     scene.reactions->fall();
     CHECK(scene.reactions->state() == State::Falling);
     CHECK(scene.run_until(State::Lying, k_lie_down_time));
 }
 
-TEST_CASE("Zero recovery time undoes a hit's dip on the next frame") {
+TEST_CASE("With zero recovery time a hit's dip lasts exactly the frame it lands") {
     Scene scene{{.hit_stiffness = 0.1f, .recovery_time = 0.0f}};
     scene.run(0.2f);
     const anim::JointIndex head = joint(scene.skeleton, "head");
     scene.reactions->hit(head, k_light_push);
     CHECK(scene.reactions->hit_stiffness(head) == doctest::Approx(0.1f));
     scene.run(bytee::tests::k_frame);
-    // Pins current behaviour: the dip recovers before it is applied, so the drive never sees it (no stagger).
+    // The frame's drive used the dip (a hit counts fully for the frame it lands), then it recovered at once.
     CHECK(scene.reactions->hit_stiffness(head) == 1.0f);
     CHECK(scene.reactions->state() == State::Animated);
 }
@@ -128,7 +134,7 @@ TEST_CASE("Zero get-up time snaps back to the animation on the next frame") {
     CHECK(bytee::tests::max_rotation_error(scene.pose(), scene.animated) < 1e-4f);
 }
 
-TEST_CASE("A lying character with muscle tone never sleeps; a limp one does") {
+TEST_CASE("A lying character relaxes and sleeps, whatever muscle tone it fell with") {
     // Seconds lying to wait for sleep: the limp body creeps at about Jolt's sleep threshold (0.03 m/s) for several
     // seconds before it stops, so this is generous.
     constexpr float k_patience = 15.0f;
@@ -138,8 +144,6 @@ TEST_CASE("A lying character with muscle tone never sleeps; a limp one does") {
         REQUIRE(scene.run_until(State::Lying, k_lie_down_time));
         return scene.run(k_patience, [&] { return !scene.reactions->ragdoll().is_active(); });
     };
-    // Pins current behaviour; R3 changes it: drive() activates the ragdoll whenever any motor is on, so muscle tone
-    // (fall_stiffness > 0) keeps a body at rest awake forever.
-    CHECK_FALSE(sleeps(0.15f));
+    CHECK(sleeps(0.15f)); // lying turns every motor off, so muscle tone does not keep the bodies awake
     CHECK(sleeps(0.0f));
 }

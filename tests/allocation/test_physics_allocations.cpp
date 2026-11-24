@@ -40,7 +40,7 @@ TEST_CASE("Ragdoll::drive, PhysicsWorld::step and Ragdoll::read_pose allocate no
     const bytee::tests::Locomotion locomotion;
     const anim::Skeleton& skeleton = locomotion.skeleton;
     anim::PhysicsWorld world;
-    world.add_ground(0.0f);
+    REQUIRE(world.add_ground(0.0f).has_value());
     const math::Transform placement{.translation = {0, 0.4f, 0}};
     anim::Pose animated{skeleton};
     anim::Pose simulated{skeleton};
@@ -69,7 +69,7 @@ TEST_CASE("Reactions::drive, PhysicsWorld::step and Reactions::read_pose allocat
     const bytee::tests::Locomotion locomotion;
     const anim::Skeleton& skeleton = locomotion.skeleton;
     anim::PhysicsWorld world;
-    world.add_ground(0.0f);
+    REQUIRE(world.add_ground(0.0f).has_value());
     const math::Transform placement{.translation = {0, 0.4f, 0}};
     anim::Pose animated{skeleton};
     anim::Pose shown{skeleton};

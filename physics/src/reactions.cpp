@@ -60,10 +60,15 @@ Reactions::Reactions(Ragdoll ragdoll, const Skeleton& skeleton, const math::Tran
 void Reactions::hit(JointIndex joint, math::Vec3 impulse) noexcept {
     BYTEE_ANIM_ASSERT(joint < dips_.size(), "joint {} out of range [0, {})", joint, dips_.size());
     ragdoll_.add_impulse(joint, impulse);
-    if (state_ != ReactionState::Animated) {
+    const bool knocks_down = math::length(impulse) >= options_.knock_down_speed * ragdoll_.mass();
+    if (state_ == ReactionState::GettingUp && knocks_down) {
+        fall(); // knocked back down: the ragdoll is free again, so the push carries on
         return;
     }
-    if (math::length(impulse) >= options_.knock_down_speed * ragdoll_.mass()) {
+    if (state_ != ReactionState::Animated) {
+        return; // falling or lying: only pushed; getting up: a light hit is absorbed by the get-up blend
+    }
+    if (knocks_down) {
         fall();
         return;
     }
@@ -107,20 +112,22 @@ void Reactions::drive(const Pose& animated, float seconds) noexcept {
     case ReactionState::Animated: {
         const float recovered = options_.recovery_time > 0.0f ? seconds / options_.recovery_time : 1.0f;
         for (JointIndex joint = 0; joint < dips_.size(); ++joint) {
+            target_.stiffness()[joint] *= 1.0f - dips_[joint]; // a hit counts fully for the frame it lands
             dips_[joint] = std::max(dips_[joint] - recovered, 0.0f);
-            target_.stiffness()[joint] *= 1.0f - dips_[joint];
         }
         break;
     }
     case ReactionState::Falling:
-    case ReactionState::Lying:
         for (float& stiffness : target_.stiffness()) {
             stiffness = std::min(stiffness, options_.fall_stiffness);
         }
         target_.stiffness()[ragdoll_.part_joint(0)] = 0.0f; // nothing holds the body up
-        if (state_ == ReactionState::Falling) {
-            update_falling(seconds);
-        } else if (options_.get_up_delay && state_time_ >= *options_.get_up_delay) {
+        update_falling(seconds);
+        break;
+    case ReactionState::Lying:
+        // Settled: every muscle relaxes (no motor keeps the bodies awake), so the ragdoll can sleep.
+        std::ranges::fill(target_.stiffness(), 0.0f);
+        if (options_.get_up_delay && state_time_ >= *options_.get_up_delay) {
             get_up();
         }
         break;

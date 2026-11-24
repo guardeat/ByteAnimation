@@ -76,7 +76,7 @@ TEST_CASE("A dropped ragdoll falls, lands on the ground and stays in one piece")
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
     anim::PhysicsWorld world;
-    world.add_ground(0.0f);
+    REQUIRE(world.add_ground(0.0f).has_value());
     const math::Transform placement{.translation = {0, 0.5f, 0}};
     anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, placement, anim::Pose{skeleton});
     const std::vector<math::Transform> rest = model_of(skeleton, anim::Pose{skeleton});
@@ -130,7 +130,7 @@ TEST_CASE("Ragdolls are refused for other skeletons, and set_pose teleports") {
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
     anim::PhysicsWorld world;
     CHECK(world.create_ragdoll(other, desc, {}, anim::Pose{other}).error().message ==
-          "create_ragdoll: the desc was made for another skeleton");
+          "ragdoll desc: made for another skeleton");
 
     anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, {}, anim::Pose{skeleton});
     for (int frame = 0; frame < 30; ++frame) {

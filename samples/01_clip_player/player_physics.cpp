@@ -21,7 +21,9 @@ void Player::start_physics() {
         return; // no pelvis: this model cannot react physically
     }
     auto world = std::make_unique<anim::PhysicsWorld>();
-    world->add_ground(0.0f);
+    if (!world->add_ground(0.0f)) {
+        return;
+    }
     anim::Result<anim::Ragdoll> ragdoll = world->create_ragdoll(skeleton, *desc, {}, pose_);
     if (!ragdoll) {
         return;

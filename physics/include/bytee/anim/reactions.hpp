@@ -36,7 +36,7 @@ struct ReactionOptions {
     float recovery_time = 0.6f; // seconds from a hit back to full stiffness
     // A hit that changes the whole body's velocity by this much (|impulse| / mass, m/s) knocks the character down.
     float knock_down_speed = 1.0f;
-    float fall_stiffness = 0.15f; // the most stiffness any joint keeps while falling and lying (muscle tone)
+    float fall_stiffness = 0.15f; // the most stiffness any joint keeps while falling (muscle tone); lying relaxes
     float settle_speed = 0.25f;   // m/s: the body has come to rest when its fastest part stays slower than this...
     float settle_time = 0.4f;     // ...for this many seconds
     std::optional<float> get_up_delay = 1.0f; // seconds lying before getting up by itself; none: wait for get_up()
@@ -67,9 +67,10 @@ public:
               const ReactionOptions& options = {});
 
     // A hit at the joint's part (an impulse in N·s, world space): pushes it and dips stiffness around it, or knocks
-    // the character down when hard enough. Falling or lying characters are only pushed.
+    // the character down when hard enough. Falling or lying characters are only pushed; while getting up, a hit hard
+    // enough knocks the character back down and a lighter one is absorbed.
     void hit(JointIndex joint, math::Vec3 impulse) noexcept;
-    // Knocks the character down (from Animated; ignored otherwise).
+    // Knocks the character down (from Animated or GettingUp; ignored while falling or lying).
     void fall() noexcept;
     // Starts getting up; false unless lying.
     bool get_up() noexcept;

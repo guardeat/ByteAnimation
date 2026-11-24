@@ -2,6 +2,7 @@
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <algorithm>
+#include <cmath>
 
 namespace bytee::anim {
 
@@ -16,7 +17,9 @@ constexpr std::size_t k_max_steps_per_call = 8;
 
 PhysicsWorld::PhysicsWorld(const PhysicsWorldDesc& desc)
     : impl_(std::make_unique<detail::PhysicsWorldImpl>()) {
-    impl_->time_step = desc.time_step > 0.0f ? desc.time_step : 1.0f / 60.0f;
+    BYTEE_ANIM_ASSERT(desc.time_step > 0.0f && std::isfinite(desc.time_step), "time step {} is not positive",
+                      desc.time_step);
+    impl_->time_step = desc.time_step;
     impl_->system.Init(static_cast<JPH::uint>(desc.max_bodies), 0, k_max_body_pairs, k_max_contact_constraints,
                        impl_->broad_phase_layers, impl_->object_vs_broad_phase, impl_->object_pairs);
     impl_->system.SetGravity(detail::to_jolt(desc.gravity));
@@ -24,17 +27,22 @@ PhysicsWorld::PhysicsWorld(const PhysicsWorldDesc& desc)
 
 PhysicsWorld::~PhysicsWorld() = default;
 
-void PhysicsWorld::add_ground(float height, float friction) {
+Result<void> PhysicsWorld::add_ground(float height, float friction) {
     constexpr float k_extent = 2000.0f; // effectively infinite for characters
-    add_box({.translation = {0.0f, height - 1.0f, 0.0f}}, {k_extent, 1.0f, k_extent}, friction);
+    return add_box({.translation = {0.0f, height - 1.0f, 0.0f}}, {k_extent, 1.0f, k_extent}, friction);
 }
 
-void PhysicsWorld::add_box(const math::Transform& placement, math::Vec3 half_extents, float friction) {
+Result<void> PhysicsWorld::add_box(const math::Transform& placement, math::Vec3 half_extents, float friction) {
     JPH::BodyCreationSettings settings{new JPH::BoxShapeSettings(detail::to_jolt(half_extents)),
                                        detail::to_jolt(placement.translation), detail::to_jolt(placement.rotation),
                                        JPH::EMotionType::Static, detail::layers::k_static};
     settings.mFriction = friction;
-    impl_->system.GetBodyInterface().CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+    const JPH::BodyID body =
+        impl_->system.GetBodyInterface().CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+    if (body.IsInvalid()) {
+        return make_error(ErrorCode::CapacityExceeded, "add_box: the world has no room for another body");
+    }
+    return {};
 }
 
 std::size_t PhysicsWorld::step(float seconds) noexcept {
