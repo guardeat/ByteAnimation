@@ -6,7 +6,8 @@
 #include "support/print.hpp"
 #include "support/skeletons.hpp"
 
-#include <bytee/anim/physics_world.hpp>
+#include <bytee/anim/detail/ragdoll.hpp>
+#include <bytee/anim/jolt_world.hpp>
 #include <bytee/anim/ragdoll.hpp>
 
 #include <doctest/doctest.h>
@@ -62,10 +63,10 @@ TEST_CASE("Joints without a part follow their nearest part and keep their animat
     animated.translations()[root] = {0.3f, 0, 0.2f};
     animated.rotations()[root] = math::from_axis_angle(math::axis::y, 0.4f);
     animated.rotations()[helper] = math::from_axis_angle(math::axis::x, 0.3f);
-    anim::PhysicsWorld world;
+    anim::JoltWorld world;
     REQUIRE(world.add_ground(0.0f).has_value());
     const math::Transform placement{.translation = {0, 0.5f, 0}};
-    anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, placement, animated);
+    anim::detail::Ragdoll ragdoll = *anim::detail::Ragdoll::create(world, skeleton, desc, placement, animated);
 
     CHECK(desc.parts[0].joint == joint(skeleton, "hips"));    // the pelvis is the root part, not the root node
     CHECK_FALSE(ragdoll.part_of(root).has_value());           // above the pelvis: no part at all
@@ -126,8 +127,8 @@ TEST_CASE("An elbow hinge bends the hand forward and stops straightening at its 
     constexpr float k_bend = 1.0f;         // radians
     constexpr float k_limit_slack = 0.03f; // radians a limit gives under the motor's pull (soft constraint)
     const auto hand_after = [&](float bend) {
-        anim::PhysicsWorld world{{.gravity = {}}}; // no weight: the motors alone set the pose
-        anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, {}, anim::Pose{skeleton});
+        anim::JoltWorld world{{.gravity = {}}}; // no weight: the motors alone set the pose
+        anim::detail::Ragdoll ragdoll = *anim::detail::Ragdoll::create(world, skeleton, desc, {}, anim::Pose{skeleton});
         anim::Pose target{skeleton};
         target.rotations()[forearm] = math::from_axis_angle(axis, bend);
         for (int frame = 0; frame < bytee::tests::frames_in(1.0f); ++frame) {
@@ -182,9 +183,10 @@ TEST_CASE("A centimeter rig with meters_per_unit 0.01 behaves like the same rig 
 
     const math::Transform placement{.translation = {0, 0.5f, 0}};
     const auto hips_after = [&](const anim::Skeleton& skeleton, const anim::RagdollDesc& desc, float seconds) {
-        anim::PhysicsWorld world;
+        anim::JoltWorld world;
         REQUIRE(world.add_ground(0.0f).has_value());
-        const anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, placement, anim::Pose{skeleton});
+        const anim::detail::Ragdoll ragdoll =
+            *anim::detail::Ragdoll::create(world, skeleton, desc, placement, anim::Pose{skeleton});
         CHECK(ragdoll.mass() == doctest::Approx(k_mass));
         step_for(world, seconds);
         return joint_in_world(skeleton, ragdoll, placement, joint(skeleton, "hips"));
@@ -209,10 +211,11 @@ TEST_CASE("A part's capsule spans its bone exactly") {
     const anim::Skeleton skeleton = bytee::tests::chain(1, {});
     const anim::RagdollDesc desc{.skeleton_fingerprint = skeleton.fingerprint(),
                                  .parts = {{.from = {}, .to = {0, -k_length, 0}, .radius = k_radius}}};
-    anim::PhysicsWorld world;
+    anim::JoltWorld world;
     REQUIRE(world.add_ground(0.0f).has_value());
     const math::Transform placement{.translation = {0, 2.0f, 0}};
-    const anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, placement, anim::Pose{skeleton});
+    const anim::detail::Ragdoll ragdoll =
+        *anim::detail::Ragdoll::create(world, skeleton, desc, placement, anim::Pose{skeleton});
     step_for(world, 2.0f); // it drops 0.8 m and stands on its lower cap, balanced exactly above it
     anim::Pose pose{skeleton};
     ragdoll.read_pose(pose, placement);

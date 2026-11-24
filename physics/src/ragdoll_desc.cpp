@@ -147,7 +147,11 @@ Result<RagdollDesc> make_ragdoll_desc(const Skeleton& skeleton, const RagdollOpt
     const float size = math::length(high - low);
     const float min_bone = options.min_bone_fraction * size;
 
-    RagdollDesc desc{.skeleton_fingerprint = skeleton.fingerprint(), .meters_per_unit = options.meters_per_unit};
+    RagdollDesc desc{.skeleton_fingerprint = skeleton.fingerprint(),
+                     .meters_per_unit = options.meters_per_unit,
+                     .parts = {},
+                     .motors = {},
+                     .forward = math::normalize_or(options.forward, math::axis::z)};
     std::vector<std::optional<std::size_t>> part_of(count); // the part of each joint (its own)
     std::vector<float> bone_length(count, 0.0f);
     const auto local_direction = [&](JointIndex joint, math::Vec3 model_direction) {

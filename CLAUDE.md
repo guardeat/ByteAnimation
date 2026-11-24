@@ -23,8 +23,10 @@ and standalone: the core depends only on ByteMath. **Performance is a primary go
 - Code touching object lifetimes is verified under ASan+UBSan; anything claiming thread safety also under TSan.
 
 ## Architecture rules (non-negotiable)
-1. Layering: `bytee::math` (ByteMath) ← `anim` core ← `anim_physics` (Jolt) ← tools / samples / user code. Lower
-   layers never include higher ones. The core has **no dependency besides ByteMath and the standard library**.
+1. Layering: `bytee::math` (ByteMath) ← `anim` core ← `anim_physics` (engine-independent: `PhysicsBackend`,
+   `PhysicalCharacter`) ← `anim_physics_jolt` (Jolt behind the backend) ← tools / samples / user code. Lower layers
+   never include higher ones. The core has **no dependency besides ByteMath and the standard library**; only
+   `anim_physics_jolt` knows Jolt.
 2. Third-party code (Jolt, cgltf, ByteRender, doctest) is linked `PRIVATE` to the module that needs it and never
    appears in core headers. **ByteRender is used only by samples and visual tests**; it does not depend on ByteMath
    or ByteAnimation.
@@ -38,6 +40,8 @@ and standalone: the core depends only on ByteMath. **Performance is a primary go
 6. **A pose is transform + stiffness per joint.** Every operation that produces or combines poses defines what it
    does to stiffness.
 7. No virtual dispatch on hot paths. Polymorphism in pose programs is data (compiled instructions), not vtables.
+   Documented exception: `PhysicsBackend` — two virtual calls per physical character per frame (`drive`, `read`),
+   each carrying the whole ragdoll, at the frame boundary (architecture §10).
 8. Data errors (bad files, invalid hierarchies) return `Result<T>` (`std::expected<T, Error>`); programmer errors
    assert.
 

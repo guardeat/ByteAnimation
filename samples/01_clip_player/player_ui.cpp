@@ -101,7 +101,7 @@ const char* state_name(anim::ReactionState state) {
     return "";
 }
 
-// Physics mode: hits, knock-downs and getting up (anim::Reactions), and the motor strength.
+// Physics mode: hits, knock-downs and getting up (anim::PhysicalCharacter), and the motor strength.
 void physics_section(Player& player) {
     Player::Controls& controls = player.controls();
     ImGui::SeparatorText("Physics");
@@ -113,7 +113,7 @@ void physics_section(Player& player) {
             player.stop_physics();
         }
     }
-    if (const anim::Reactions* reactions = player.reactions()) {
+    if (const anim::PhysicalCharacter* reactions = player.physical()) {
         ImGui::SameLine();
         const bool lying = reactions->state() == anim::ReactionState::Lying;
         ImGui::TextDisabled("%s%s", state_name(reactions->state()),

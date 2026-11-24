@@ -5,8 +5,8 @@
 #include "species.hpp"
 
 #include <bytee/anim/character.hpp>
-#include <bytee/anim/physics_world.hpp>
-#include <bytee/anim/reactions.hpp>
+#include <bytee/anim/jolt_world.hpp>
+#include <bytee/anim/physical_character.hpp>
 #include <bytee/math/mat.hpp>
 
 #include <optional>
@@ -28,10 +28,11 @@ class Fox {
 private:
     const Species* species_;
     anim::Character animator_;
-    std::optional<anim::Reactions> body_; // none when the ragdoll could not be created (then shots just remove it)
-    math::Vec3 position_;                 // meters, on the ground
-    float heading_ = 0.0f;                // radians about +Y, 0: +Z
-    math::Vec3 goal_;                     // where a wandering fox walks to
+    std::optional<anim::PhysicalCharacter>
+        body_;             // none when the ragdoll could not be created (then shots just remove it)
+    math::Vec3 position_;  // meters, on the ground
+    float heading_ = 0.0f; // radians about +Y, 0: +Z
+    math::Vec3 goal_;      // where a wandering fox walks to
     FoxMood mood_ = FoxMood::Surveying;
     float mood_time_ = 0.0f; // seconds left surveying or fleeing; seconds dead
     anim::Pose pose_;
@@ -42,7 +43,7 @@ private:
 public:
     static constexpr float k_field_radius = 16.0f; // meters: foxes stay inside this circle
 
-    Fox(const Species& species, anim::PhysicsWorld& world, math::Vec3 position, float heading, std::mt19937& random);
+    Fox(const Species& species, anim::PhysicsBackend& world, math::Vec3 position, float heading, std::mt19937& random);
     Fox(const Fox&) = delete;
     Fox& operator=(const Fox&) = delete;
 

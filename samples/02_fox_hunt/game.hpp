@@ -1,7 +1,7 @@
 #pragma once
 
-// Fox Hunt: the hunter walks a field of foxes and shoots them; a hit fox drops as a ragdoll (anim::Reactions), others
-// nearby flee, and new foxes come in from the edge of the field.
+// Fox Hunt: the hunter walks a field of foxes and shoots them; a hit fox drops as a ragdoll (anim::PhysicalCharacter),
+// others nearby flee, and new foxes come in from the edge of the field.
 
 #include "follow_camera.hpp"
 #include "fox.hpp"
@@ -9,7 +9,7 @@
 #include "scene_pass.hpp"
 #include "species.hpp"
 
-#include <bytee/anim/physics_world.hpp>
+#include <bytee/anim/jolt_world.hpp>
 
 #include <cstddef>
 #include <filesystem>
@@ -51,7 +51,7 @@ private:
         float age = 0.0f; // seconds
     };
 
-    anim::PhysicsWorld world_; // first: the foxes' ragdolls live in it
+    anim::JoltWorld world_; // first: the foxes' bodies live in it
     Species hunter_species_;
     Species fox_species_;
     MeshId gun_mesh_;

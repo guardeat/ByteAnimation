@@ -1,4 +1,4 @@
-#include <bytee/anim/reactions.hpp>
+#include <bytee/anim/physical_character.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -41,23 +41,43 @@ struct Landing {
 
 } // namespace
 
-Reactions::Reactions(Ragdoll ragdoll, const Skeleton& skeleton, const math::Transform& placement,
-                     const ReactionOptions& options)
+Result<PhysicalCharacter> PhysicalCharacter::create(PhysicsBackend& backend, const Skeleton& skeleton, const Pose& pose,
+                                                    const math::Transform& placement,
+                                                    const PhysicalCharacterOptions& options) {
+    const Result<RagdollDesc> body = make_ragdoll_desc(skeleton, options.body);
+    if (!body) {
+        return std::unexpected{body.error()};
+    }
+    return create(backend, skeleton, *body, pose, placement, options.reactions);
+}
+
+Result<PhysicalCharacter> PhysicalCharacter::create(PhysicsBackend& backend, const Skeleton& skeleton,
+                                                    const RagdollDesc& body, const Pose& pose,
+                                                    const math::Transform& placement, const ReactionOptions& options) {
+    Result<detail::Ragdoll> ragdoll = detail::Ragdoll::create(backend, skeleton, body, placement, pose);
+    if (!ragdoll) {
+        return std::unexpected{std::move(ragdoll).error()};
+    }
+    return PhysicalCharacter{*std::move(ragdoll), placement, options};
+}
+
+PhysicalCharacter::PhysicalCharacter(detail::Ragdoll ragdoll, const math::Transform& placement,
+                                     const ReactionOptions& options)
     : ragdoll_(std::move(ragdoll))
-    , skeleton_(&skeleton)
     , options_(options)
     , placement_(placement)
-    , dips_(skeleton.joint_count(), 0.0f)
-    , depth_(skeleton.joint_count(), 0)
-    , target_(skeleton)
-    , lying_(skeleton) {
+    , dips_(ragdoll_.skeleton().joint_count(), 0.0f)
+    , depth_(ragdoll_.skeleton().joint_count(), 0)
+    , target_(ragdoll_.skeleton())
+    , lying_(ragdoll_.skeleton()) {
+    const Skeleton& skeleton = ragdoll_.skeleton();
     for (JointIndex joint = 0; joint < skeleton.joint_count(); ++joint) {
         const JointIndex parent = skeleton.parent(joint);
         depth_[joint] = parent == k_no_parent ? 0 : depth_[parent] + 1; // parents come first
     }
 }
 
-void Reactions::hit(JointIndex joint, math::Vec3 impulse) noexcept {
+void PhysicalCharacter::hit(JointIndex joint, math::Vec3 impulse) noexcept {
     BYTEE_ANIM_ASSERT(joint < dips_.size(), "joint {} out of range [0, {})", joint, dips_.size());
     ragdoll_.add_impulse(joint, impulse);
     const bool knocks_down = math::length(impulse) >= options_.knock_down_speed * ragdoll_.mass();
@@ -79,24 +99,24 @@ void Reactions::hit(JointIndex joint, math::Vec3 impulse) noexcept {
     }
 }
 
-void Reactions::fall() noexcept {
+void PhysicalCharacter::fall() noexcept {
     if (state_ != ReactionState::Animated && state_ != ReactionState::GettingUp) {
         return;
     }
-    fall_root_ = model_of(*skeleton_, target_, ragdoll_.part_joint(0));
+    fall_root_ = model_of(skeleton(), target_, ragdoll_.part_joint(0));
     state_ = ReactionState::Falling;
     state_time_ = 0.0f;
     settled_time_ = 0.0f;
 }
 
-bool Reactions::get_up() noexcept {
+bool PhysicalCharacter::get_up() noexcept {
     if (state_ != ReactionState::Lying) {
         return false;
     }
     lying_ = target_;
     ragdoll_.read_pose(lying_, placement_);
-    const Landing landed = landing(model_of(*skeleton_, lying_, ragdoll_.part_joint(0)), fall_root_, placement_,
-                                   ragdoll_.meters_per_unit(), options_.forward);
+    const Landing landed = landing(model_of(skeleton(), lying_, ragdoll_.part_joint(0)), fall_root_, placement_,
+                                   ragdoll_.meters_per_unit(), ragdoll_.forward());
     placement_ = landed.placement;
     facing_ = landed.facing;
     ragdoll_.read_pose(lying_, placement_); // the lying pose as seen from where the character gets up
@@ -105,7 +125,7 @@ bool Reactions::get_up() noexcept {
     return true;
 }
 
-void Reactions::drive(const Pose& animated, float seconds) noexcept {
+void PhysicalCharacter::update(const Pose& animated, float seconds) noexcept {
     state_time_ += seconds;
     target_ = animated;
     switch (state_) {
@@ -147,7 +167,7 @@ void Reactions::drive(const Pose& animated, float seconds) noexcept {
     ragdoll_.drive(target_, placement_);
 }
 
-void Reactions::read_pose(Pose& out) const noexcept {
+void PhysicalCharacter::read_pose(Pose& out) const noexcept {
     out = target_;
     switch (state_) {
     case ReactionState::Animated:
@@ -160,22 +180,22 @@ void Reactions::read_pose(Pose& out) const noexcept {
     }
 }
 
-float Reactions::hit_stiffness(JointIndex joint) const noexcept {
+float PhysicalCharacter::hit_factor(JointIndex joint) const noexcept {
     BYTEE_ANIM_ASSERT(joint < dips_.size(), "joint {} out of range [0, {})", joint, dips_.size());
     return 1.0f - dips_[joint];
 }
 
-void Reactions::set_placement(const math::Transform& placement) noexcept {
+void PhysicalCharacter::set_placement(const math::Transform& placement) noexcept {
     if (state_ == ReactionState::Animated) {
         placement_ = placement;
     }
 }
 
 // Joints between `a` and `b` along the skeleton (through their closest common ancestor).
-std::size_t Reactions::distance(JointIndex a, JointIndex b) const noexcept {
+std::size_t PhysicalCharacter::distance(JointIndex a, JointIndex b) const noexcept {
     JointIndex common = a;
-    while (common != k_no_parent && common != b && !skeleton_->is_ancestor(common, b)) {
-        common = skeleton_->parent(common);
+    while (common != k_no_parent && common != b && !skeleton().is_ancestor(common, b)) {
+        common = skeleton().parent(common);
     }
     if (common == k_no_parent) {
         return depth_[a] + depth_[b] + 1; // separate trees: farther than anything within one
@@ -183,18 +203,18 @@ std::size_t Reactions::distance(JointIndex a, JointIndex b) const noexcept {
     return depth_[a] + depth_[b] - 2 * depth_[common];
 }
 
-void Reactions::update_falling(float seconds) noexcept {
+void PhysicalCharacter::update_falling(float seconds) noexcept {
     settled_time_ = ragdoll_.max_speed() < options_.settle_speed ? settled_time_ + seconds : 0.0f;
     if (settled_time_ >= options_.settle_time) {
         lie_down();
     }
 }
 
-void Reactions::lie_down() noexcept {
+void PhysicalCharacter::lie_down() noexcept {
     lying_ = target_;
     ragdoll_.read_pose(lying_, placement_);
-    facing_ = landing(model_of(*skeleton_, lying_, ragdoll_.part_joint(0)), fall_root_, placement_,
-                      ragdoll_.meters_per_unit(), options_.forward)
+    facing_ = landing(model_of(skeleton(), lying_, ragdoll_.part_joint(0)), fall_root_, placement_,
+                      ragdoll_.meters_per_unit(), ragdoll_.forward())
                   .facing;
     state_ = ReactionState::Lying;
     state_time_ = 0.0f;

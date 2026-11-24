@@ -4,7 +4,8 @@
 #include "support/joints.hpp"
 #include "support/skeletons.hpp"
 
-#include <bytee/anim/physics_world.hpp>
+#include <bytee/anim/detail/ragdoll.hpp>
+#include <bytee/anim/jolt_world.hpp>
 #include <bytee/anim/ragdoll.hpp>
 
 #include <doctest/doctest.h>
@@ -26,8 +27,9 @@ constexpr float k_frame = 1.0f / 60.0f;
 anim::Pose simulate_driven(const anim::Skeleton& skeleton, const anim::Pose& target, float seconds,
                            const math::Transform& placement = {}) {
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
-    anim::PhysicsWorld world;
-    anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, placement, anim::Pose{skeleton});
+    anim::JoltWorld world;
+    anim::detail::Ragdoll ragdoll =
+        *anim::detail::Ragdoll::create(world, skeleton, desc, placement, anim::Pose{skeleton});
     for (int frame = 0, frames = static_cast<int>(std::lround(seconds / k_frame)); frame < frames; ++frame) {
         ragdoll.drive(target, placement);
         world.step(k_frame);
@@ -117,7 +119,7 @@ TEST_CASE("A held root follows its target; a free one falls") {
     CHECK(free.translations()[hips].y < 1.0f - 3.0f); // falling for a second: about 4.9 m
 }
 
-TEST_CASE("Ragdoll descs are validated: the problem and the part are named, create_ragdoll refuses them") {
+TEST_CASE("Ragdoll descs are validated: the problem and the part are named, creation refuses them") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::RagdollDesc good = *anim::make_ragdoll_desc(skeleton);
     REQUIRE(anim::validate_ragdoll_desc(skeleton, good).has_value());
@@ -126,8 +128,9 @@ TEST_CASE("Ragdoll descs are validated: the problem and the part are named, crea
         change(desc);
         const anim::Result<void> valid = anim::validate_ragdoll_desc(skeleton, desc);
         REQUIRE_FALSE(valid.has_value());
-        anim::PhysicsWorld world;
-        CHECK(world.create_ragdoll(skeleton, desc, {}, anim::Pose{skeleton}).error().message == valid.error().message);
+        anim::JoltWorld world;
+        CHECK(anim::detail::Ragdoll::create(world, skeleton, desc, {}, anim::Pose{skeleton}).error().message ==
+              valid.error().message);
         return valid.error().message;
     };
     CHECK(problem([](anim::RagdollDesc& desc) { desc.parts[1].limits = anim::HingeLimits{.min = 0.2f}; }) ==

@@ -61,7 +61,7 @@ if(BYTEE_ANIM_BUILD_PHYSICS)
     bytee_anim_add_test_executable(bytee_anim_physics_tests
         SOURCES test_physics_world.cpp test_ragdoll.cpp test_ragdoll_motors.cpp test_ragdoll_shapes.cpp
             test_reaction_states.cpp test_reactions.cpp
-        LIBRARIES bytee::anim_physics
+        LIBRARIES bytee::anim_physics_jolt
     )
 endif()
 
@@ -76,7 +76,7 @@ target_sources(bytee_anim_allocation_tests PRIVATE allocation/counting_allocator
 if(BYTEE_ANIM_BUILD_PHYSICS)
     bytee_anim_add_test_executable(bytee_anim_physics_allocation_tests
         SOURCES allocation/test_physics_allocations.cpp
-        LIBRARIES bytee::anim_physics
+        LIBRARIES bytee::anim_physics_jolt
     )
     target_sources(bytee_anim_physics_allocation_tests PRIVATE allocation/counting_allocator.cpp)
 endif()

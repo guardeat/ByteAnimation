@@ -10,10 +10,10 @@
 
 #include <bytee/anim/character.hpp>
 #include <bytee/anim/clip.hpp>
-#include <bytee/anim/physics_world.hpp>
+#include <bytee/anim/jolt_world.hpp>
+#include <bytee/anim/physical_character.hpp>
 #include <bytee/anim/pose.hpp>
 #include <bytee/anim/program.hpp>
-#include <bytee/anim/reactions.hpp>
 #include <bytee/math/mat.hpp>
 
 #include <cstddef>
@@ -61,8 +61,8 @@ private:
     float size_ = 1.0f; // height of the model's bounds, for framing and the ground grid
     math::Vec3 center_;
     // Physics mode: the character reacts (hits, falls, gets up) in its own small physics world (ground at y = 0).
-    std::unique_ptr<anim::PhysicsWorld> world_;
-    std::optional<anim::Reactions> reactions_;
+    std::unique_ptr<anim::JoltWorld> world_;
+    std::optional<anim::PhysicalCharacter> character_;
     float meters_per_unit_ = 1.0f;
     math::Mat4 placed_; // model space -> the scene (where the reactions put the character)
 
@@ -106,12 +106,14 @@ public:
     // reactions (in physics mode), and computes model space, skin matrices, skeleton lines and the event log.
     void update(float seconds);
 
-    // Physics mode: the character becomes a powered ragdoll that reacts (anim::Reactions), its motors as strong as
-    // the (scaled) stiffness; stop returns to plain animation. Hits come from the character's side, at its head.
+    // Physics mode: the character becomes a powered ragdoll that reacts (anim::PhysicalCharacter), its motors as strong
+    // as the (scaled) stiffness; stop returns to plain animation. Hits come from the character's side, at its head.
     void start_physics();
     void stop_physics() noexcept;
-    [[nodiscard]] bool has_physics() const noexcept { return reactions_.has_value(); }
-    [[nodiscard]] const anim::Reactions* reactions() const noexcept { return reactions_ ? &*reactions_ : nullptr; }
+    [[nodiscard]] bool has_physics() const noexcept { return character_.has_value(); }
+    [[nodiscard]] const anim::PhysicalCharacter* physical() const noexcept {
+        return character_ ? &*character_ : nullptr;
+    }
     void hit(float speed); // changes the body's velocity by about `speed` (m/s): a stagger, or a knock-down
     void knock_down() noexcept;
     void get_up() noexcept;

@@ -52,7 +52,7 @@ std::optional<float> ray_meets_segment(math::Vec3 origin, math::Vec3 direction, 
 
 } // namespace
 
-Fox::Fox(const Species& species, anim::PhysicsWorld& world, math::Vec3 position, float heading, std::mt19937& random)
+Fox::Fox(const Species& species, anim::PhysicsBackend& world, math::Vec3 position, float heading, std::mt19937& random)
     : species_(&species)
     , animator_(species.skeleton())
     , position_(position)
@@ -65,14 +65,13 @@ Fox::Fox(const Species& species, anim::PhysicsWorld& world, math::Vec3 position,
     animator_.update(0.0f);
     const math::Transform placement = species.placement(position_, heading_);
     if (species.ragdoll) {
-        anim::Result<anim::Ragdoll> ragdoll =
-            world.create_ragdoll(species.skeleton(), *species.ragdoll, placement, animator_.pose());
-        if (ragdoll) {
-            body_.emplace(*std::move(ragdoll), species.skeleton(), placement,
-                          anim::ReactionOptions{.knock_down_speed = 0.5f,
-                                                .fall_stiffness = 0.0f, // limp when dead: the body can sleep
-                                                .get_up_delay = std::nullopt,
-                                                .forward = species.facing});
+        anim::Result<anim::PhysicalCharacter> body =
+            anim::PhysicalCharacter::create(world, species.skeleton(), *species.ragdoll, animator_.pose(), placement,
+                                            {.knock_down_speed = 0.5f,
+                                             .fall_stiffness = 0.0f, // limp when dead: the body can sleep
+                                             .get_up_delay = std::nullopt});
+        if (body) {
+            body_.emplace(*std::move(body));
         }
     }
     finish();
@@ -87,7 +86,7 @@ void Fox::update(float seconds, math::Vec3 hunter, std::mt19937& random) {
     }
     if (body_) {
         body_->set_placement(species_->placement(position_, heading_));
-        body_->drive(animator_.pose(), seconds);
+        body_->update(animator_.pose(), seconds);
     }
 }
 

@@ -76,6 +76,7 @@ function(bytee_anim_add_format_targets)
         "${PROJECT_SOURCE_DIR}/include/*.hpp" "${PROJECT_SOURCE_DIR}/src/*.hpp" "${PROJECT_SOURCE_DIR}/src/*.cpp"
         "${PROJECT_SOURCE_DIR}/importer/*.hpp" "${PROJECT_SOURCE_DIR}/importer/*.cpp"
         "${PROJECT_SOURCE_DIR}/physics/*.hpp" "${PROJECT_SOURCE_DIR}/physics/*.cpp"
+        "${PROJECT_SOURCE_DIR}/physics_jolt/*.hpp" "${PROJECT_SOURCE_DIR}/physics_jolt/*.cpp"
         "${PROJECT_SOURCE_DIR}/samples/*.hpp" "${PROJECT_SOURCE_DIR}/samples/*.cpp"
         "${PROJECT_SOURCE_DIR}/tests/*.hpp" "${PROJECT_SOURCE_DIR}/tests/*.cpp"
         "${PROJECT_SOURCE_DIR}/benchmarks/*.hpp" "${PROJECT_SOURCE_DIR}/benchmarks/*.cpp"

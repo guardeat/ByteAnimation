@@ -1,5 +1,5 @@
 // No heap allocation in a physics frame: driving a ragdoll, stepping the world and reading the simulated pose, bare and
-// through Reactions (hits, falling), counted by the replaced global operator new after a warm-up frame.
+// through a PhysicalCharacter (hits, falling), counted by the replaced global operator new after a warm-up frame.
 //
 // The count covers only our operator new: Jolt allocates through its own hooks (JPH::Allocate, installed by the
 // runtime as its default malloc-based allocator), which this test cannot see.
@@ -8,9 +8,10 @@
 #include "support/joints.hpp"
 #include "support/locomotion.hpp"
 
-#include <bytee/anim/physics_world.hpp>
+#include <bytee/anim/detail/ragdoll.hpp>
+#include <bytee/anim/jolt_world.hpp>
+#include <bytee/anim/physical_character.hpp>
 #include <bytee/anim/ragdoll.hpp>
-#include <bytee/anim/reactions.hpp>
 
 #include <doctest/doctest.h>
 
@@ -36,15 +37,16 @@ struct FrameAllocations {
 
 } // namespace
 
-TEST_CASE("Ragdoll::drive, PhysicsWorld::step and Ragdoll::read_pose allocate nothing") {
+TEST_CASE("Ragdoll::drive, JoltWorld::step and Ragdoll::read_pose allocate nothing") {
     const bytee::tests::Locomotion locomotion;
     const anim::Skeleton& skeleton = locomotion.skeleton;
-    anim::PhysicsWorld world;
+    anim::JoltWorld world;
     REQUIRE(world.add_ground(0.0f).has_value());
     const math::Transform placement{.translation = {0, 0.4f, 0}};
     anim::Pose animated{skeleton};
     anim::Pose simulated{skeleton};
-    anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, *anim::make_ragdoll_desc(skeleton), placement, animated);
+    anim::detail::Ragdoll ragdoll =
+        *anim::detail::Ragdoll::create(world, skeleton, *anim::make_ragdoll_desc(skeleton), placement, animated);
 
     FrameAllocations allocations;
     const auto frame = [&](int index) {
@@ -65,18 +67,17 @@ TEST_CASE("Ragdoll::drive, PhysicsWorld::step and Ragdoll::read_pose allocate no
     CHECK(allocations.steps == 0);
 }
 
-TEST_CASE("Reactions::drive, PhysicsWorld::step and Reactions::read_pose allocate nothing, hit or fallen") {
+TEST_CASE("PhysicalCharacter::update, JoltWorld::step and read_pose allocate nothing, hit or fallen") {
     const bytee::tests::Locomotion locomotion;
     const anim::Skeleton& skeleton = locomotion.skeleton;
-    anim::PhysicsWorld world;
+    anim::JoltWorld world;
     REQUIRE(world.add_ground(0.0f).has_value());
     const math::Transform placement{.translation = {0, 0.4f, 0}};
     anim::Pose animated{skeleton};
     anim::Pose shown{skeleton};
-    anim::Reactions reactions{*world.create_ragdoll(skeleton, *anim::make_ragdoll_desc(skeleton), placement, animated),
-                              skeleton,
-                              placement,
-                              {.get_up_delay = 0.5f}};
+    anim::Result<anim::PhysicalCharacter> character =
+        anim::PhysicalCharacter::create(world, skeleton, animated, placement, {.reactions = {.get_up_delay = 0.5f}});
+    REQUIRE(character.has_value());
     const anim::JointIndex spine = joint(skeleton, "spine");
 
     FrameAllocations allocations;
@@ -85,16 +86,16 @@ TEST_CASE("Reactions::drive, PhysicsWorld::step and Reactions::read_pose allocat
         locomotion.idle.sample(static_cast<float>(index) * k_frame, animated);
         allocations.ours += allocations_of([&] {
             if (index == 20) {
-                reactions.hit(spine, Vec3{0, 0, -5}); // a stagger
+                character->hit(spine, Vec3{0, 0, -5}); // a stagger
             }
             if (index == 60) {
-                reactions.fall();
+                character->fall();
             }
-            reactions.drive(animated, k_frame);
+            character->update(animated, k_frame);
         });
         allocations.steps += allocations_of([&] { world.step(k_frame); });
-        allocations.ours += allocations_of([&] { reactions.read_pose(shown); });
-        got_up = got_up || reactions.state() == anim::ReactionState::GettingUp;
+        allocations.ours += allocations_of([&] { character->read_pose(shown); });
+        got_up = got_up || character->state() == anim::ReactionState::GettingUp;
     };
     frame(0); // warm-up
     allocations = {};

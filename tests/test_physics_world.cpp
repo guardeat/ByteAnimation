@@ -6,7 +6,8 @@
 #include "support/print.hpp"
 #include "support/skeletons.hpp"
 
-#include <bytee/anim/physics_world.hpp>
+#include <bytee/anim/detail/ragdoll.hpp>
+#include <bytee/anim/jolt_world.hpp>
 #include <bytee/anim/ragdoll.hpp>
 
 #include <doctest/doctest.h>
@@ -25,14 +26,15 @@ using math::Vec3;
 
 namespace {
 
-Vec3 hips_in_world(const anim::Skeleton& skeleton, const anim::Ragdoll& ragdoll, const math::Transform& placement) {
+Vec3 hips_in_world(const anim::Skeleton& skeleton, const anim::detail::Ragdoll& ragdoll,
+                   const math::Transform& placement) {
     return bytee::tests::joint_in_world(skeleton, ragdoll, placement, joint(skeleton, "hips"));
 }
 
 } // namespace
 
 TEST_CASE("step() runs whole fixed steps, carries leftover time and runs at most 8 steps per call") {
-    anim::PhysicsWorld world;
+    anim::JoltWorld world;
     CHECK(world.time_step() == k_frame); // the default: 60 Hz
     const float dt = world.time_step();
     CHECK(world.step(dt) == 1);
@@ -42,7 +44,7 @@ TEST_CASE("step() runs whole fixed steps, carries leftover time and runs at most
     CHECK(world.step(0.0f) == 0);
 
     // A step of a quarter second keeps every sum below exact in binary floating point.
-    anim::PhysicsWorld coarse{{.time_step = 0.25f}};
+    anim::JoltWorld coarse{{.time_step = 0.25f}};
     CHECK(coarse.time_step() == 0.25f);
     CHECK(coarse.step(0.75f) == 3);
     CHECK(coarse.step(0.125f) == 0);
@@ -57,26 +59,28 @@ TEST_CASE("step() runs whole fixed steps, carries leftover time and runs at most
 TEST_CASE("Destroying a ragdoll removes its bodies and its root anchor from the world") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
-    anim::PhysicsWorld world;
+    anim::JoltWorld world;
     REQUIRE(world.add_ground(0.0f).has_value());
     const std::size_t static_bodies = world.body_count(); // the ground
     CHECK(static_bodies == 1);
     {
-        const anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, {}, anim::Pose{skeleton});
+        const anim::detail::Ragdoll ragdoll =
+            *anim::detail::Ragdoll::create(world, skeleton, desc, {}, anim::Pose{skeleton});
         CHECK(world.body_count() == static_bodies + desc.parts.size()); // the anchor is a constraint, not a body
         step_for(world, 0.25f);
     }
     CHECK(world.body_count() == static_bodies);
 
     // Replacing a ragdoll by assignment removes the old one's bodies too.
-    std::optional<anim::Ragdoll> ragdoll = *world.create_ragdoll(skeleton, desc, {}, anim::Pose{skeleton});
-    *ragdoll = *world.create_ragdoll(skeleton, desc, {}, anim::Pose{skeleton});
+    std::optional<anim::detail::Ragdoll> ragdoll =
+        *anim::detail::Ragdoll::create(world, skeleton, desc, {}, anim::Pose{skeleton});
+    *ragdoll = *anim::detail::Ragdoll::create(world, skeleton, desc, {}, anim::Pose{skeleton});
     CHECK(world.body_count() == static_bodies + desc.parts.size());
 
     // The world keeps simulating with a fresh ragdoll: its root anchor holds it where it was created (the anchors of
     // the destroyed ragdolls are gone with them, so stepping touches no removed body).
     const math::Transform placement{.translation = {0, 0.5f, 0}};
-    ragdoll = *world.create_ragdoll(skeleton, desc, placement, anim::Pose{skeleton});
+    ragdoll = *anim::detail::Ragdoll::create(world, skeleton, desc, placement, anim::Pose{skeleton});
     CHECK(world.body_count() == static_bodies + desc.parts.size());
     for (int frame = 0; frame < bytee::tests::frames_in(1.0f); ++frame) {
         ragdoll->drive(anim::Pose{skeleton}, placement);
@@ -95,15 +99,16 @@ TEST_CASE("Two ragdolls far apart in one world fall independently, as each would
     const math::Transform left{.translation = {-5, 0.5f, 0}};
     const math::Transform right{.translation = {5, 0.5f, 0}};
 
-    anim::PhysicsWorld shared;
+    anim::JoltWorld shared;
     REQUIRE(shared.add_ground(0.0f).has_value());
-    const anim::Ragdoll a = *shared.create_ragdoll(skeleton, desc, left, anim::Pose{skeleton});
-    anim::Ragdoll b = *shared.create_ragdoll(skeleton, desc, right, anim::Pose{skeleton});
+    const anim::detail::Ragdoll a = *anim::detail::Ragdoll::create(shared, skeleton, desc, left, anim::Pose{skeleton});
+    anim::detail::Ragdoll b = *anim::detail::Ragdoll::create(shared, skeleton, desc, right, anim::Pose{skeleton});
     b.add_impulse(joint(skeleton, "head"), {0, 0, -30}); // only b is pushed
 
-    anim::PhysicsWorld alone;
+    anim::JoltWorld alone;
     REQUIRE(alone.add_ground(0.0f).has_value());
-    const anim::Ragdoll lone = *alone.create_ragdoll(skeleton, desc, left, anim::Pose{skeleton});
+    const anim::detail::Ragdoll lone =
+        *anim::detail::Ragdoll::create(alone, skeleton, desc, left, anim::Pose{skeleton});
 
     step_for(shared, 4.0f);
     step_for(alone, 4.0f);
@@ -123,14 +128,15 @@ TEST_CASE("Two ragdolls far apart in one world fall independently, as each would
 TEST_CASE("A ragdoll dropped on a box comes to rest on top of it") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
-    anim::PhysicsWorld world;
+    anim::JoltWorld world;
     REQUIRE(world.add_ground(0.0f).has_value());
     constexpr float k_top = 0.5f;
     // Wide enough that the body toppling from its feet (1.65 m tall) still lands on it.
     REQUIRE(world.add_box({.translation = {0, 0.5f * k_top, 0}}, {2.5f, 0.5f * k_top, 2.5f}).has_value());
     CHECK(world.body_count() == 2);
     const math::Transform placement{.translation = {0, 1.0f, 0}}; // the feet start above the box
-    anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, placement, anim::Pose{skeleton});
+    anim::detail::Ragdoll ragdoll =
+        *anim::detail::Ragdoll::create(world, skeleton, desc, placement, anim::Pose{skeleton});
     step_for(world, 4.0f);
 
     anim::Pose pose{skeleton};
@@ -147,8 +153,8 @@ TEST_CASE("A ragdoll dropped on a box comes to rest on top of it") {
 TEST_CASE("A ragdoll reports its parts' joints, mass, scale and fastest part") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton, {.meters_per_unit = 0.5f, .total_mass = 80.0f});
-    anim::PhysicsWorld world{{.gravity = {}}};
-    anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, {}, anim::Pose{skeleton});
+    anim::JoltWorld world{{.gravity = {}}};
+    anim::detail::Ragdoll ragdoll = *anim::detail::Ragdoll::create(world, skeleton, desc, {}, anim::Pose{skeleton});
     REQUIRE(ragdoll.part_count() == desc.parts.size());
     for (std::size_t part = 0; part < desc.parts.size(); ++part) {
         CHECK(ragdoll.part_joint(part) == desc.parts[part].joint);
@@ -159,10 +165,8 @@ TEST_CASE("A ragdoll reports its parts' joints, mass, scale and fastest part") {
     CHECK(ragdoll.meters_per_unit() == 0.5f);
 
     CHECK(ragdoll.max_speed() == 0.0f); // created at rest
-    CHECK(ragdoll.is_active());
-    ragdoll.set_velocity({0, 0, 3});
-    CHECK(ragdoll.max_speed() == doctest::Approx(3.0f));
+    CHECK_FALSE(ragdoll.is_asleep());   // new bodies start awake
     ragdoll.add_impulse(joint(skeleton, "head"), {4, 0, 0});
     world.step(k_frame);
-    CHECK(ragdoll.max_speed() > 3.0f); // the pushed head moves faster than the rest
+    CHECK(ragdoll.max_speed() > 0.1f); // the pushed head moves
 }

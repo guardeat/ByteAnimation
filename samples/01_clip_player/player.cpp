@@ -138,7 +138,7 @@ void Player::update(float seconds) {
     for (float& stiffness : pose_.stiffness()) {
         stiffness *= controls_.stiffness_scale;
     }
-    if (reactions_) {
+    if (character_) {
         update_physics(seconds);
     }
     anim::to_model_matrices(model_.asset.skeleton, pose_, model_matrices_);

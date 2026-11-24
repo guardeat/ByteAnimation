@@ -1,19 +1,24 @@
 #pragma once
 
-// Reactions: a character that takes hits, falls, lies and gets up, from a powered ragdoll.
+// PhysicalCharacter: a character with a body — it holds its animation with muscles (stiffness), staggers when hit,
+// falls when hit hard, lies, and gets up. Any PhysicsBackend simulates it (JoltWorld, a game's own engine).
 //
-//   anim::Reactions reactions{*world.create_ragdoll(skeleton, desc, placement, pose), skeleton, placement};
-//   reactions.hit(chest, {0.0f, 0.0f, -20.0f});        // a stagger; a hard enough hit knocks the character down
+//   auto hero = anim::PhysicalCharacter::create(world, skeleton, character.pose(), placement,
+//                                               {.body = {.meters_per_unit = 0.01f, .total_mass = 80.0f}});
+//   hero->hit(chest, {0.0f, 0.0f, -20.0f});       // a stagger; a hard enough hit knocks the character down
 //   // every frame:
-//   reactions.drive(character.pose(), dt);             // the animation this frame
+//   hero->update(character.pose(), dt);           // the animation this frame
 //   world.step(dt);
-//   reactions.read_pose(pose);                         // what to draw, at reactions.placement()
+//   hero->read_pose(pose);                        // what to draw, at hero->placement()
 //
 // Animated: the motors hold the animation (the root too) and the output shows each joint between the simulation and
 // the animation by its stiffness, so a hit's stiffness dip shows as a stagger. Falling: the root is released and the
-// joints keep only some muscle tone. Lying: the body has come to rest; facing() picks a get-up clip. GettingUp: the
-// placement moves under the body and the lying pose blends into the animation.
+// joints keep only some muscle tone. Lying: the body has come to rest and relaxes; facing() picks a get-up clip.
+// GettingUp: the placement moves under the body and the lying pose blends into the animation.
 
+#include <bytee/anim/detail/ragdoll.hpp>
+#include <bytee/anim/error.hpp>
+#include <bytee/anim/physics_backend.hpp>
 #include <bytee/anim/pose.hpp>
 #include <bytee/anim/ragdoll.hpp>
 #include <bytee/anim/skeleton.hpp>
@@ -30,6 +35,7 @@ enum class ReactionState { Animated, Falling, Lying, GettingUp };
 // Which way a lying character faces: up (on its back) or down (on its front).
 enum class Facing { Up, Down };
 
+// How a physical character reacts (its body's forward comes from the ragdoll description).
 struct ReactionOptions {
     float hit_stiffness = 0.1f; // the hit joint's stiffness right after a hit (scales the animation's)
     float hit_spread = 0.6f;    // the stiffness dip shrinks by this factor per joint away from the hit joint
@@ -41,13 +47,16 @@ struct ReactionOptions {
     float settle_time = 0.4f;     // ...for this many seconds
     std::optional<float> get_up_delay = 1.0f; // seconds lying before getting up by itself; none: wait for get_up()
     float get_up_time = 0.8f;                 // seconds blending from the lying pose to the animation
-    math::Vec3 forward{0.0f, 0.0f, 1.0f};     // the character's forward in model space (for facing())
 };
 
-class Reactions {
+struct PhysicalCharacterOptions {
+    RagdollOptions body;       // how the body is built: scale, mass, limits, the character's forward
+    ReactionOptions reactions; // how it reacts
+};
+
+class PhysicalCharacter {
 private:
-    Ragdoll ragdoll_;
-    const Skeleton* skeleton_;
+    detail::Ragdoll ragdoll_;
     ReactionOptions options_;
     math::Transform placement_;
     ReactionState state_ = ReactionState::Animated;
@@ -61,10 +70,17 @@ private:
     Pose lying_;                     // the pose getting up starts from
 
 public:
-    // Takes over `ragdoll` (made for `skeleton`, which outlives this) for a character drawn at `placement` (meters,
-    // as for the ragdoll).
-    Reactions(Ragdoll ragdoll, const Skeleton& skeleton, const math::Transform& placement,
-              const ReactionOptions& options = {});
+    // A character for `skeleton` (which outlives it) simulated by `backend` (likewise), its body built from the
+    // skeleton (make_ragdoll_desc with options.body) and standing in `pose` at `placement` (meters).
+    // ErrorCode::InvalidData for a skeleton without a pelvis or long enough bones; CapacityExceeded for a full world.
+    [[nodiscard]] static Result<PhysicalCharacter> create(PhysicsBackend& backend, const Skeleton& skeleton,
+                                                          const Pose& pose, const math::Transform& placement,
+                                                          const PhysicalCharacterOptions& options = {});
+    // The same with a ragdoll description of your own (generated, then edited; validated).
+    [[nodiscard]] static Result<PhysicalCharacter> create(PhysicsBackend& backend, const Skeleton& skeleton,
+                                                          const RagdollDesc& body, const Pose& pose,
+                                                          const math::Transform& placement,
+                                                          const ReactionOptions& options = {});
 
     // A hit at the joint's part (an impulse in N·s, world space): pushes it and dips stiffness around it, or knocks
     // the character down when hard enough. Falling or lying characters are only pushed; while getting up, a hit hard
@@ -75,25 +91,29 @@ public:
     // Starts getting up; false unless lying.
     bool get_up() noexcept;
 
-    // Before PhysicsWorld::step: advances the state by `seconds` and drives the ragdoll toward `animated` (the
-    // animation this frame, placed at placement()). No allocation.
-    void drive(const Pose& animated, float seconds) noexcept;
-    // After PhysicsWorld::step: the pose to draw at placement() (joints without a part keep the animation). No
+    // Before the world steps: advances the state by `seconds` and drives the body toward `animated` (the animation
+    // this frame, placed at placement()). No allocation.
+    void update(const Pose& animated, float seconds) noexcept;
+    // After the world stepped: the pose to draw at placement() (joints without a part keep the animation). No
     // allocation.
     void read_pose(Pose& out) const noexcept;
 
     [[nodiscard]] ReactionState state() const noexcept { return state_; }
     // Which way the character lies (Lying and GettingUp).
     [[nodiscard]] Facing facing() const noexcept { return facing_; }
-    // The factor hits apply to the animation's stiffness at `joint` (1: untouched).
-    [[nodiscard]] float hit_stiffness(JointIndex joint) const noexcept;
+    // The factor hits apply to the animation's stiffness at `joint` now (1: untouched).
+    [[nodiscard]] float hit_factor(JointIndex joint) const noexcept;
     [[nodiscard]] const math::Transform& placement() const noexcept { return placement_; }
     // Moves the character (Animated only; the root's motors pull it to the new place).
     void set_placement(const math::Transform& placement) noexcept;
-    [[nodiscard]] Ragdoll& ragdoll() noexcept { return ragdoll_; }
-    [[nodiscard]] const Ragdoll& ragdoll() const noexcept { return ragdoll_; }
+    // The body's mass (kg): an impulse of mass × speed changes its velocity by that speed.
+    [[nodiscard]] float mass() const noexcept { return ragdoll_.mass(); }
+    // Whether the physics engine stopped simulating the body because it came to rest.
+    [[nodiscard]] bool is_asleep() const noexcept { return ragdoll_.is_asleep(); }
 
 private:
+    PhysicalCharacter(detail::Ragdoll ragdoll, const math::Transform& placement, const ReactionOptions& options);
+    [[nodiscard]] const Skeleton& skeleton() const noexcept { return ragdoll_.skeleton(); }
     [[nodiscard]] std::size_t distance(JointIndex a, JointIndex b) const noexcept;
     void update_falling(float seconds) noexcept;
     void lie_down() noexcept;
