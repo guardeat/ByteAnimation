@@ -3,6 +3,7 @@ bytee_anim_fetch_cgltf()
 
 add_library(bytee_anim_importer STATIC
     src/gltf.cpp
+    src/gltf_channels.cpp
 )
 add_library(bytee::anim_importer ALIAS bytee_anim_importer)
 target_include_directories(bytee_anim_importer PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)

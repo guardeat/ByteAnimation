@@ -150,11 +150,16 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   skins, clips }`.
   - Skeleton: every skin joint plus all their ancestor nodes (e.g. `Armature` above the root joint), so clips keep
     glTF's local-transform meaning exactly; without skins, every node. Matrix nodes are decomposed.
-  - Names: node names; empty → `node_<i>`, duplicates → `<name>_<i>`. Unnamed animations → `animation_<i>`.
+  - Names: node names; empty → `node_<i>`; a taken name gets `_<i>` appended until unique (`a`, `a_2`, `a` →
+    `a`, `a_2`, `a_2_2`). Unnamed animations → `animation_<i>`.
   - Skins: skin joint → skeleton joint mapping (the order mesh `JOINTS_0` indexes) and inverse bind matrices.
   - Clips: one per animation, annotated with contacts and sync markers (`annotate_contacts`) unless
     `GltfImportOptions::detect_contacts` is off. Weights (morph) channels and channels on nodes outside the skeleton are ignored;
-    `CUBICSPLINE` keeps the values and drops the tangents (linear); keys repeating the previous time replace it.
+    `STEP` stays step; `CUBICSPLINE` keeps the values and drops the tangents (linear); keys repeating the previous
+    time replace it.
+  - Errors name the file (and the animation): unreadable files and buffers, invalid glTF (cgltf validation),
+    channels whose accessors do not match their path, and keys `ClipBuilder` rejects. Tests use small generated
+    files (`tests/support/gltf_files.hpp`) besides the Khronos models.
   - FBX (e.g. Mixamo) is not supported; convert to glTF.
 
 ## 7. Pose algebra

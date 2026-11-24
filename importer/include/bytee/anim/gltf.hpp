@@ -7,8 +7,8 @@
 //
 // The skeleton holds every skin joint plus all of their ancestor nodes (e.g. an "Armature" node above the root
 // joint), in glTF's own local-transform terms, so clips apply exactly as authored. Without skins, every node is a
-// joint. Morph-target (weights) channels and channels on nodes outside the skeleton are ignored; cubic-spline keys
-// keep their values and drop the tangents (sampled linearly).
+// joint. Morph-target (weights) channels and channels on nodes outside the skeleton are ignored. STEP channels stay
+// step; cubic-spline keys keep their values and drop the tangents (sampled linearly).
 
 #include <bytee/anim/clip.hpp>
 #include <bytee/anim/error.hpp>
@@ -40,8 +40,9 @@ struct GltfAsset {
     std::vector<Clip> clips; // one per glTF animation, in file order
 };
 
-// Node names become joint names; empty names become "node_<index>", duplicates get "_<index>" appended. Unnamed
-// animations become "animation_<index>". ErrorCode::Io when the file or its buffers cannot be read,
+// Node names become joint names; empty names become "node_<index>", and a name already taken gets "_<index>"
+// appended until it is unique ("a", "a_2", "a" at index 2 -> "a", "a_2", "a_2_2"). Unnamed animations become
+// "animation_<index>". ErrorCode::Io when the file or its buffers cannot be read,
 // ErrorCode::InvalidData for invalid glTF.
 [[nodiscard]] Result<GltfAsset> import_gltf(const std::filesystem::path& path, const GltfImportOptions& options = {});
 

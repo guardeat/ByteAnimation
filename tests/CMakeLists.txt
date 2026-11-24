@@ -41,7 +41,10 @@ bytee_anim_add_test_executable(bytee_anim_core_tests
 # Importer tests on the Khronos glTF sample models (see bytee_anim_download_test_assets).
 if(BYTEE_ANIM_BUILD_IMPORTER)
     bytee_anim_download_test_assets(assets_dir)
-    bytee_anim_add_test_executable(bytee_anim_importer_tests SOURCES test_gltf.cpp LIBRARIES bytee::anim_importer)
+    bytee_anim_add_test_executable(bytee_anim_importer_tests
+        SOURCES test_gltf.cpp test_gltf_errors.cpp test_gltf_files.cpp
+        LIBRARIES bytee::anim_importer
+    )
     target_compile_definitions(bytee_anim_importer_tests PRIVATE "BYTEE_ANIM_TEST_ASSETS=\"${assets_dir}\"")
 endif()
 
