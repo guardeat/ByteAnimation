@@ -412,7 +412,9 @@ step so empty object files (from the disabled features) do not warn.
   filter; an entry that selects no test fails). Shared helpers in `tests/support/` (`joint()` fails the test for an
   unknown name, `model_of`, `max_rotation_error`, test skeletons, random poses, physics fixtures: fixed 60 Hz frames,
   `joint_in_world`, a reacting humanoid `ReactionScene`). Files a test writes go to the build
-  directory. Death tests for asserts (registered only when the library is built with asserts on).
+  directory. Property tests on random inputs use fixed seeds; golden runtime-format files of every version the loader
+  accepts are in `tests/data/`. Death tests: one executable (`bytee_anim_death_tests`) runs the case named by its
+  argument, one ctest entry per case; library asserts are registered only when the library is built with asserts on.
 - Zero-allocation tests (`tests/allocation/`): `bytee_anim_allocation_tests` (core) and
   `bytee_anim_physics_allocation_tests` (with `BYTEE_ANIM_BUILD_PHYSICS`) replace every global `operator new` /
   `delete` overload with versions counting per thread (`AllocationCounter`, `allocations_of`) and forwarding to the C

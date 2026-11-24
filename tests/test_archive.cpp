@@ -8,8 +8,11 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <set>
+#include <string_view>
 #include <vector>
 
 namespace anim = bytee::anim;
@@ -41,6 +44,29 @@ void check_same_samples(const anim::Skeleton& skeleton, const anim::Clip& a, con
             CHECK(pose_a.stiffness()[i] == pose_b.stiffness()[i]);
         }
     }
+}
+
+// What every loaded skeleton guarantees, however damaged its bytes were: parents first, unique names, a finite rest
+// pose.
+void check_skeleton_invariants(const anim::Skeleton& skeleton) {
+    std::set<std::string_view> names;
+    for (anim::JointIndex i = 0; i < skeleton.joint_count(); ++i) {
+        CHECK((skeleton.is_root(i) || skeleton.parent(i) < i));
+        CHECK(names.insert(skeleton.name(i)).second);
+        const math::Transform& rest = skeleton.rest_pose()[i];
+        for (const float value :
+             {rest.translation.x, rest.translation.y, rest.translation.z, rest.rotation.x, rest.rotation.y,
+              rest.rotation.z, rest.rotation.w, rest.scale.x, rest.scale.y, rest.scale.z}) {
+            CHECK(std::isfinite(value));
+        }
+    }
+}
+
+// What every loaded clip guarantees: it is for the skeleton it was loaded with and lasts a finite, non-negative time.
+void check_clip_invariants(const anim::Clip& clip, const anim::Skeleton& skeleton) {
+    CHECK(clip.is_for(skeleton));
+    CHECK(std::isfinite(clip.duration()));
+    CHECK(clip.duration() >= 0.0f);
 }
 
 } // namespace
@@ -103,21 +129,25 @@ TEST_CASE("Wrong, truncated or damaged data is an error, never a crash") {
     longer.push_back(std::byte{0});
     CHECK(anim::load_clip(longer, skeleton).error().message == "corrupt clip data: trailing bytes");
 
-    // Flipping any single byte either still loads (a value changed within its valid range) or fails cleanly; a
-    // loaded clip can always be sampled.
+    // Flipping any single byte either still loads (a value changed within its valid range) or fails cleanly; what
+    // loads keeps its invariants, and a loaded clip can always be sampled.
     anim::Pose pose{skeleton};
     for (std::size_t i = 0; i < clip_bytes.size(); ++i) {
         std::vector<std::byte> damaged = clip_bytes;
         damaged[i] ^= std::byte{0xFF};
         const anim::Result<anim::Clip> clip = anim::load_clip(damaged, skeleton);
         if (clip) {
+            check_clip_invariants(*clip, skeleton);
             clip->sample(0.7f, pose);
         }
     }
     for (std::size_t i = 0; i < skeleton_bytes.size(); ++i) {
         std::vector<std::byte> damaged = skeleton_bytes;
         damaged[i] ^= std::byte{0xFF};
-        static_cast<void>(anim::load_skeleton(damaged));
+        const anim::Result<anim::Skeleton> loaded = anim::load_skeleton(damaged);
+        if (loaded) {
+            check_skeleton_invariants(*loaded);
+        }
     }
 }
 
