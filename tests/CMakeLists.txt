@@ -1,4 +1,5 @@
 bytee_anim_fetch_doctest()
+find_package(Threads REQUIRED)
 
 # One test executable per module, each linking only what it tests; one ctest entry per test file (doctest's source
 # file filter), so ctest reports and runs them separately.
@@ -33,7 +34,8 @@ bytee_anim_add_test_executable(bytee_anim_core_tests
         test_pose.cpp
         test_skeleton.cpp
         test_sync.cpp
-    LIBRARIES bytee::anim
+        test_threads.cpp
+    LIBRARIES bytee::anim Threads::Threads
 )
 
 # Importer tests on the Khronos glTF sample models (see bytee_anim_download_test_assets).
@@ -49,6 +51,22 @@ if(BYTEE_ANIM_BUILD_PHYSICS)
         SOURCES test_ragdoll.cpp test_ragdoll_motors.cpp test_reactions.cpp
         LIBRARIES bytee::anim_physics
     )
+endif()
+
+# Allocation tests: frames allocate nothing. Their executables replace the global operator new with a counting one
+# (allocation/counting_allocator.cpp, not a test file: added outside the per-file ctest entries), so the replacement
+# never affects the other tests.
+bytee_anim_add_test_executable(bytee_anim_allocation_tests
+    SOURCES allocation/test_allocations.cpp
+    LIBRARIES bytee::anim
+)
+target_sources(bytee_anim_allocation_tests PRIVATE allocation/counting_allocator.cpp)
+if(BYTEE_ANIM_BUILD_PHYSICS)
+    bytee_anim_add_test_executable(bytee_anim_physics_allocation_tests
+        SOURCES allocation/test_physics_allocations.cpp
+        LIBRARIES bytee::anim_physics
+    )
+    target_sources(bytee_anim_physics_allocation_tests PRIVATE allocation/counting_allocator.cpp)
 endif()
 
 # Death tests: the program must abort with the expected report.

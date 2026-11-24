@@ -380,6 +380,20 @@ step so empty object files (from the disabled features) do not warn.
   filter; an entry that selects no test fails). Shared helpers in `tests/support/` (`joint()` fails the test for an
   unknown name, `model_of`, `max_rotation_error`, test skeletons, random poses). Files a test writes go to the build
   directory. Death tests for asserts (registered only when the library is built with asserts on).
+- Zero-allocation tests (`tests/allocation/`): `bytee_anim_allocation_tests` (core) and
+  `bytee_anim_physics_allocation_tests` (with `BYTEE_ANIM_BUILD_PHYSICS`) replace every global `operator new` /
+  `delete` overload with versions counting per thread (`AllocationCounter`, `allocations_of`) and forwarding to the C
+  allocator. After a warm-up frame they check that `Character::update` (synced blend space, masked blend, masked layer,
+  root motion, events, a goal, an inertialized switch), `ProgramState` (update, evaluate, clip weights, joint deltas),
+  `Goals::apply` (two-bone, look-at, foot placement), the pose algebra and `Inertializer`, and `Ragdoll::drive` /
+  `read_pose`, `Reactions::drive` / `read_pose` and `PhysicsWorld::step` allocate nothing. Jolt's own allocations go
+  through its allocator hooks (malloc), which the count does not see. The replacement works under ASan and TSan too
+  (the sanitizer runtimes intercept malloc / free below it); a test checks that every kind of `new` is counted, so a
+  replacement that stopped taking effect would fail instead of passing silently.
+- Threading test (`test_threads.cpp`, run under the `tsan` preset): 8 characters sharing one program (synced blend
+  space, mask, layer) on 4 threads match single-threaded evaluation bit for bit (a hash of every frame's pose and root
+  motion); several threads sample the same clips and skeleton at once. Shared test data comes from
+  `tests/support/locomotion.hpp`.
 - Importer tests use Khronos glTF sample models, downloaded at configure time into the build tree (never committed)
   from `KhronosGroup/glTF-Sample-Assets` at a pinned commit and verified by SHA-256: CesiumMan (CC-BY 4.0, Cesium),
   Fox (CC0 / CC-BY 4.0, PixelMannen / @tomkranis / @AsoboStudio / @scurest), RiggedSimple and RiggedFigure
