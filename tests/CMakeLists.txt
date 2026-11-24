@@ -48,7 +48,8 @@ endif()
 # Physics tests (Jolt): ragdolls, joint limits, motors and reactions.
 if(BYTEE_ANIM_BUILD_PHYSICS)
     bytee_anim_add_test_executable(bytee_anim_physics_tests
-        SOURCES test_ragdoll.cpp test_ragdoll_motors.cpp test_reactions.cpp
+        SOURCES test_physics_world.cpp test_ragdoll.cpp test_ragdoll_motors.cpp test_ragdoll_shapes.cpp
+            test_reaction_states.cpp test_reactions.cpp
         LIBRARIES bytee::anim_physics
     )
 endif()

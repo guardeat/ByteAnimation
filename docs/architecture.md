@@ -378,7 +378,8 @@ step so empty object files (from the disabled features) do not warn.
 - doctest unit tests, one executable per module (`bytee_anim_core_tests`, `bytee_anim_importer_tests`,
   `bytee_anim_physics_tests`), each linking only its module; one ctest entry per test file (doctest's source-file
   filter; an entry that selects no test fails). Shared helpers in `tests/support/` (`joint()` fails the test for an
-  unknown name, `model_of`, `max_rotation_error`, test skeletons, random poses). Files a test writes go to the build
+  unknown name, `model_of`, `max_rotation_error`, test skeletons, random poses, physics fixtures: fixed 60 Hz frames,
+  `joint_in_world`, a reacting humanoid `ReactionScene`). Files a test writes go to the build
   directory. Death tests for asserts (registered only when the library is built with asserts on).
 - Zero-allocation tests (`tests/allocation/`): `bytee_anim_allocation_tests` (core) and
   `bytee_anim_physics_allocation_tests` (with `BYTEE_ANIM_BUILD_PHYSICS`) replace every global `operator new` /
@@ -400,7 +401,9 @@ step so empty object files (from the disabled features) do not warn.
   (CC-BY 4.0).
 - Option `BYTEE_ANIM_BUILD_IMPORTER` (default on) builds the importer and fetches cgltf (pinned, SHA-256).
 - Option `BYTEE_ANIM_BUILD_PHYSICS` (default on) builds the physics module and fetches Jolt; physics tests
-  (`test_ragdoll.cpp`, `test_ragdoll_motors.cpp`, `test_reactions.cpp`) form `bytee_anim_physics_tests`.
+  (`test_physics_world.cpp`, `test_ragdoll.cpp`, `test_ragdoll_motors.cpp`, `test_ragdoll_shapes.cpp`,
+  `test_reaction_states.cpp`, `test_reactions.cpp`) form `bytee_anim_physics_tests`. Checks commented "Pins current
+  behaviour; R3 changes it" fix behaviour the refactor plan expects to change (update them with it).
 - Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds) builds the samples with ByteRender from
   `BYTEE_ANIM_BYTERENDER_DIR` (default: the sibling `../ByteRender`, added with `add_subdirectory`; needs Vulkan).
   The window and ImGui helpers are ByteRender's own sample helpers (`samples/common`), compiled from its tree;

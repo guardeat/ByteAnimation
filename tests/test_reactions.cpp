@@ -1,16 +1,12 @@
 // physics module: reactions (hits with stiffness dips and recovery, knock-downs, lying, getting up).
 
 #include "support/joints.hpp"
-#include "support/skeletons.hpp"
+#include "support/physics.hpp"
 
-#include <bytee/anim/physics_world.hpp>
 #include <bytee/anim/reactions.hpp>
 
 #include <doctest/doctest.h>
 
-#include <algorithm>
-#include <cmath>
-#include <concepts>
 #include <optional>
 
 namespace anim = bytee::anim;
@@ -18,49 +14,7 @@ namespace math = bytee::math;
 using bytee::tests::joint;
 using bytee::tests::max_rotation_error;
 using math::Vec3;
-
-namespace {
-
-constexpr float k_frame = 1.0f / 60.0f;
-
-// A humanoid held just above the ground (its foot capsules clear it) at `placement`, reacting.
-struct Scene {
-    anim::Skeleton skeleton = bytee::tests::humanoid();
-    anim::PhysicsWorld world;
-    anim::Pose animated{skeleton}; // the rest pose: standing, arms out
-    std::optional<anim::Reactions> reactions;
-
-    explicit Scene(const anim::ReactionOptions& options = {},
-                   const math::Transform& placement = {.translation = {0, 0.4f, 0}}) {
-        world.add_ground(0.0f);
-        const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
-        reactions.emplace(*world.create_ragdoll(skeleton, desc, placement, animated), skeleton, placement, options);
-    }
-
-    // Runs frames until `done` or `seconds` pass; returns whether `done` happened.
-    template <class Done_>
-        requires std::predicate<Done_>
-    bool run(float seconds, Done_ done) {
-        for (int frame = 0, frames = static_cast<int>(std::lround(seconds / k_frame)); frame < frames; ++frame) {
-            reactions->drive(animated, k_frame);
-            world.step(k_frame);
-            if (done()) {
-                return true;
-            }
-        }
-        return false;
-    }
-    void run(float seconds) {
-        run(seconds, [] { return false; });
-    }
-    [[nodiscard]] anim::Pose pose() const {
-        anim::Pose out{skeleton};
-        reactions->read_pose(out);
-        return out;
-    }
-};
-
-} // namespace
+using Scene = bytee::tests::ReactionScene;
 
 TEST_CASE("Untouched, a reacting character shows its animation") {
     Scene scene;
