@@ -93,6 +93,15 @@ void playback(Player& player, const anim::Clip& clip) {
 
 void view_section(Player& player) {
     Player::Controls& controls = player.controls();
+    ImGui::SeparatorText("Physics");
+    if (!player.is_ragdoll()) {
+        if (ImGui::Button("Ragdoll")) {
+            player.start_ragdoll();
+        }
+    } else if (ImGui::Button("Back to animation")) {
+        player.stop_ragdoll();
+    }
+
     ImGui::SeparatorText("View");
     ImGui::Checkbox("Mesh", &controls.show_mesh);
     ImGui::SameLine();

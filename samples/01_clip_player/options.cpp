@@ -13,7 +13,7 @@ namespace bytee::samples {
 
 namespace {
 
-constexpr std::array<std::string_view, 3> k_value_options = {"--frames", "--screenshot", "--time"};
+constexpr std::array<std::string_view, 4> k_value_options = {"--frames", "--screenshot", "--time", "--ragdoll"};
 constexpr std::array<std::string_view, 1> k_flag_options = {"--look-at"};
 
 bool has_flag(int argc, char** argv, std::string_view name) {
@@ -82,6 +82,12 @@ std::expected<Options, std::string> parse_options(int argc, char** argv) {
         options.time = parse_float(*time);
         if (!options.time) {
             return std::unexpected{std::format("--time needs a number of seconds, not '{}'", *time)};
+        }
+    }
+    if (const std::optional<std::string_view> seconds = option_value(argc, argv, "--ragdoll")) {
+        options.ragdoll = parse_float(*seconds);
+        if (!options.ragdoll) {
+            return std::unexpected{std::format("--ragdoll needs a number of seconds, not '{}'", *seconds)};
         }
     }
     return options;

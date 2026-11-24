@@ -51,8 +51,11 @@ samples run (zero noise) → one commit.
   smoothing), Character goals; contiguous skeleton subtrees (`subtree_end`, O(1) `is_ancestor`). Sample: look-at.
 
 ## Phase 5 — Physics
-- [ ] **Step 12 — Ragdoll.** `bytee::anim_physics` with Jolt: ragdoll generated from the skeleton.
-- [ ] **Step 13 — Stiffness motors.** Animated pose → motor targets, stiffness → strength, per-joint blend back.
+- [x] **Step 12 — Ragdoll.** `bytee::anim_physics` (Jolt v5.6.0, private): `PhysicsWorld`, `make_ragdoll_desc`
+  (capsules from the skeleton, swing-twist limits, mass by volume), `Ragdoll` (pose in / pose out, impulses). Sample:
+  Ragdoll button.
+- [ ] **Step 13 — Stiffness motors.** Animated pose → motor targets, stiffness → strength, per-joint blend back;
+  joint-specific limits (hinge knees and elbows).
 - [ ] **Step 14 — Reactions.** Hit impulses, falling, getting up.
 
 ## Later

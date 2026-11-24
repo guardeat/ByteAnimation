@@ -70,3 +70,40 @@ function(bytee_anim_download_test_assets out_dir)
     endforeach()
     set(${out_dir} "${assets_dir}" PARENT_SCOPE)
 endfunction()
+
+# Jolt Physics for the physics module (bytee::anim_physics links it privately). Built with its own CMake: no tools,
+# tests, GPU compute, debug renderer or profiler; floating-point exception traps off (they would fire in other code
+# running during a physics step); its own warning flags off (third-party code); its headers are SYSTEM includes for
+# our targets. Single precision.
+function(bytee_anim_fetch_jolt)
+    if(TARGET Jolt)
+        return()
+    endif()
+    foreach(option IN ITEMS ENABLE_ALL_WARNINGS OVERRIDE_CXX_FLAGS INTERPROCEDURAL_OPTIMIZATION
+                            FLOATING_POINT_EXCEPTIONS_ENABLED DEBUG_RENDERER_IN_DEBUG_AND_RELEASE
+                            PROFILER_IN_DEBUG_AND_RELEASE ENABLE_OBJECT_STREAM ENABLE_INSTALL GENERATE_DEBUG_SYMBOLS
+                            JPH_USE_DX12 JPH_USE_VK JPH_USE_MTL JPH_USE_CPU_COMPUTE
+                            TARGET_UNIT_TESTS TARGET_HELLO_WORLD TARGET_PERFORMANCE_TEST TARGET_SAMPLES TARGET_VIEWER)
+        set(${option} OFF CACHE BOOL "" FORCE)
+    endforeach()
+    # The features turned off above leave some of Jolt's source files empty; macOS ranlib warns about each empty
+    # object file ("has no symbols"). Provably harmless, so silenced for Jolt only (this function's scope).
+    # Apple's ar builds the symbol table itself (warning too), so it skips it (S) and the quiet ranlib builds it.
+    if(APPLE)
+        set(CMAKE_CXX_ARCHIVE_CREATE "<CMAKE_AR> Sqc <TARGET> <LINK_FLAGS> <OBJECTS>")
+        set(CMAKE_CXX_ARCHIVE_APPEND "<CMAKE_AR> Sq <TARGET> <LINK_FLAGS> <OBJECTS>")
+        set(CMAKE_CXX_ARCHIVE_FINISH "<CMAKE_RANLIB> -no_warning_for_no_symbols -c <TARGET>")
+    endif()
+    FetchContent_Declare(jolt
+        URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.6.0.tar.gz
+        URL_HASH SHA256=6e069ee0172478cc78182047aac87e5310ba14a67a53348ae14cc37801fd3f8e
+        SOURCE_SUBDIR Build
+        SYSTEM
+    )
+    FetchContent_MakeAvailable(jolt)
+    if(MSVC)
+        target_compile_options(Jolt PRIVATE /W0)
+    else()
+        target_compile_options(Jolt PRIVATE -w)
+    endif()
+endfunction()

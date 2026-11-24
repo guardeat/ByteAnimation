@@ -33,6 +33,12 @@ else()
     target_link_libraries(bytee_anim_tests PRIVATE bytee::anim)
 endif()
 
+# Physics tests (Jolt): ragdolls.
+if(BYTEE_ANIM_BUILD_PHYSICS)
+    target_sources(bytee_anim_tests PRIVATE test_ragdoll.cpp)
+    target_link_libraries(bytee_anim_tests PRIVATE bytee::anim_physics)
+endif()
+
 # Death tests: the program must abort with the expected report.
 function(bytee_anim_add_death_test name source expected)
     add_executable(${name} ${source})

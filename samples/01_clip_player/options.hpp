@@ -4,6 +4,7 @@
 //   01_clip_player [model.glb] [--frames N]
 //   01_clip_player [model.glb] --screenshot out.ppm [--time seconds]
 //   --look-at: the head follows a target circling the character (IK)
+//   --ragdoll seconds: the screenshot shows the character that long after dropping it as a ragdoll
 
 #include <cstdint>
 #include <expected>
@@ -25,6 +26,7 @@ struct Options {
     std::optional<std::string> screenshot; // --screenshot: render one frame offscreen to this PPM file, no window
     std::optional<float> time;             // --time: the screenshot's time into the first clip, in seconds
     bool look_at = false;                  // --look-at: start with the look-at goal on
+    std::optional<float> ragdoll;          // --ragdoll: seconds of ragdoll simulation before the screenshot
 };
 
 // The error is a message for the user.

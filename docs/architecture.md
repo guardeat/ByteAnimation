@@ -19,7 +19,7 @@ bytee::math (ByteMath, sibling directory)
    ↑
 bytee::anim            core: skeleton, pose, clips, pose algebra, character, goals       (step 1+)
    ↑
-bytee::anim_physics    Jolt ragdoll, stiffness → motors, contacts                         (later)
+bytee::anim_physics    Jolt: physics world, ragdolls from skeletons (stiffness motors next) (step 12)
    ↑
 bytee::anim_importer   glTF → skeleton, skins, clips (cgltf, private)                     (step 4)
 samples/               ByteRender samples (01_clip_player)                                (step 5)
@@ -47,6 +47,9 @@ include/bytee/anim/          public API (one concept per header)
   detail/               internal types public classes need by value (clip channels, clip clocks, slot ranges)
 importer/
   include/bytee/anim/gltf.hpp   import_gltf → GltfAsset { skeleton, skins, clips }
+physics/
+  include/bytee/anim/physics_world.hpp   PhysicsWorld (Jolt, private)
+  include/bytee/anim/ragdoll.hpp         RagdollDesc / make_ragdoll_desc, Ragdoll
 src/                    implementations, plus private headers:
   validation.hpp        every data rule for clips and skeletons (ClipBuilder, Clip annotations, the archive)
   binary_io.hpp         bounds-checked little-endian reader / writer for the archive
@@ -290,12 +293,33 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
 - Later: whole-body / multi-joint chains (FABRIK / CCD), look-at distributed over spine and neck, hand-on-object
   with orientation targets.
 
-## 10. Physics (planned, `bytee::anim_physics`)
-- A ragdoll (bodies and constraints) generated from the skeleton, adjustable per joint.
-- Each frame: the animated pose becomes motor targets; **stiffness sets motor strength**; Jolt steps; the simulated
-  pose is read back and blended per joint by stiffness.
-- Hit reactions are impulses: relaxed joints react more, stiff ones resist. Stiffness 0 everywhere is a full
-  ragdoll; raising it with a get-up clip recovers.
+## 10. Physics (`bytee::anim_physics`)
+Jolt Physics (v5.6.0, FetchContent, SHA-256 pinned) is linked privately: no Jolt type appears in the module's headers;
+`physics/src/jolt.hpp` holds the includes, collision layers and conversions. Built without its tools, GPU compute,
+debug renderer, profiler or floating-point exception traps; on macOS its archive is created without ar's symbol table
+step so empty object files (from the disabled features) do not warn.
+
+- **`PhysicsWorld{gravity, time_step, max_bodies}`** (meters): Jolt's system with a single-threaded job system (the
+  simulation runs on the calling thread; deterministic for the same inputs; no internal threads), `add_ground`,
+  `add_box`, `step(seconds)` in fixed steps (at most 8 per call; a long hitch drops time instead of building a
+  backlog), `create_ragdoll`. A world outlives its ragdolls.
+- **Jolt's process-wide registry** (allocator hooks, type factory) is the module's single exception to "no global
+  state": a reference-counted lease (`detail::JoltRuntime`) held by every world; users never see it. Jolt's trace
+  messages go to stderr, so the zero-noise checks catch them.
+- **`make_ragdoll_desc(skeleton, {meters_per_unit, total_mass, min_bone_fraction, radius_fraction, swing_limit,
+  twist_limit})`** → `RagdollDesc` (plain data, editable): the pelvis is the first joint with two or more children
+  (root and armature nodes above it get no body); below it every bone of at least the minimum length becomes a capsule
+  from its joint to its main child (largest subtree); end joints (head, hands, feet) get a capsule continuing their
+  parent's bone; short bones (twist helpers, fingers) follow their parent part. Mass by capsule volume; swing-twist
+  limits at every joint (twist about the bone).
+- **`Ragdoll`** (move-only; removes its bodies when destroyed): each body's transform *is* its joint's transform
+  (the capsule is offset along the bone), so poses map both ways without extra frames. `set_pose(pose, placement)`
+  teleports; `read_pose(pose, placement)` writes the simulated transforms of part joints into a pose and keeps the
+  given (animated) local transforms of other joints; `add_impulse(joint, impulse)`, `set_velocity`, `is_active`,
+  `part_of(joint)`. The placement puts model space in the world; the desc's `meters_per_unit` scales model units
+  (0.01 for centimeter rigs).
+- Planned (step 13): the animated pose becomes motor targets, stiffness sets motor strength, the simulated pose is
+  blended back per joint by stiffness; joint-specific limits (hinge knees and elbows).
 
 ## 11. Threading
 - Shared data (`Skeleton`, clips, programs) is immutable: safe to read from any thread.
@@ -321,6 +345,8 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   Fox (CC0 / CC-BY 4.0, PixelMannen / @tomkranis / @AsoboStudio / @scurest), RiggedSimple and RiggedFigure
   (CC-BY 4.0).
 - Option `BYTEE_ANIM_BUILD_IMPORTER` (default on) builds the importer and fetches cgltf (pinned, SHA-256).
+- Option `BYTEE_ANIM_BUILD_PHYSICS` (default on) builds the physics module and fetches Jolt; physics tests
+  (`test_ragdoll.cpp`) join the test executable.
 - Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds) builds the samples with ByteRender from
   `BYTEE_ANIM_BYTERENDER_DIR` (default: the sibling `../ByteRender`, added with `add_subdirectory`; needs Vulkan).
   The window and ImGui helpers are ByteRender's own sample helpers (`samples/common`), compiled from its tree;
@@ -333,7 +359,9 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
   model / clip selection, a second clip blended on top (a synced 1D blend space in a `MotionBuilder` program, with a
   sync toggle to compare; the timeline scrubs the shared cycle), feet drawn green while in contact, an event log
   (feet landing), smooth (inertialized) switches with an adjustable half-life, a look-at goal (the head follows a
-  target circling it; the model's facing is estimated from the head position for quadrupeds and the toes for bipeds)
+  target circling it; the model's facing is estimated from the head position for quadrupeds and the toes for bipeds),
+  a Ragdoll button (the character falls in its own physics world; centimeter rigs get 0.01 m per unit, mass by size;
+  `--ragdoll seconds` renders a screenshot that long after the drop)
   — all driven by an `anim::Character`,
   play / pause / loop / speed, a timeline to scrub, and a stiffness
   preview. Orbit camera.

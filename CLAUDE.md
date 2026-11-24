@@ -28,7 +28,8 @@ and standalone: the core depends only on ByteMath. **Performance is a primary go
 2. Third-party code (Jolt, cgltf, ByteRender, doctest) is linked `PRIVATE` to the module that needs it and never
    appears in core headers. **ByteRender is used only by samples and visual tests**; it does not depend on ByteMath
    or ByteAnimation.
-3. **No static classes, no singletons, no global mutable state.** Every object is an instance.
+3. **No static classes, no singletons, no global mutable state.** Every object is an instance. Sole exception: Jolt's
+   process-wide registry in the physics module, hidden behind a reference-counted lease (architecture §10).
 4. **Shared data is immutable; per-character state is small.** Skeletons, clips and compiled pose programs are built
    once, never change, and are shared (by reference) across characters and threads. Each character owns only its
    instance state (times, weights, poses).

@@ -10,8 +10,10 @@
 
 #include <bytee/anim/character.hpp>
 #include <bytee/anim/clip.hpp>
+#include <bytee/anim/physics_world.hpp>
 #include <bytee/anim/pose.hpp>
 #include <bytee/anim/program.hpp>
+#include <bytee/anim/ragdoll.hpp>
 #include <bytee/math/mat.hpp>
 
 #include <cstddef>
@@ -58,6 +60,11 @@ private:
     double evaluate_microseconds_ = 0.0;
     float size_ = 1.0f; // height of the model's bounds, for framing and the ground grid
     math::Vec3 center_;
+    // Ragdoll mode: the character falls as a ragdoll in its own small physics world (ground at y = 0).
+    std::unique_ptr<anim::PhysicsWorld> world_;
+    std::optional<anim::Ragdoll> ragdoll_;
+    float meters_per_unit_ = 1.0f;
+
     std::optional<anim::GoalId> look_goal_; // models with a head (or neck) joint
     anim::JointIndex look_joint_ = 0;
     math::Vec3 facing_{0.0f, 0.0f, 1.0f}; // the model's forward in its rest pose (estimated)
@@ -97,6 +104,11 @@ public:
     // Advances the animator (paused: no clip time passes, fades continue), applies the stiffness preview, and
     // computes model space, skin matrices, skeleton lines and the event log.
     void update(float seconds);
+
+    // Ragdoll mode: drops the character from its current pose (with a small push); stop returns to the animation.
+    void start_ragdoll();
+    void stop_ragdoll() noexcept;
+    [[nodiscard]] bool is_ragdoll() const noexcept { return ragdoll_.has_value(); }
 
     // Drawing data from the last update.
     [[nodiscard]] std::span<const math::Mat4> joint_matrices() const noexcept { return joint_matrices_; }
