@@ -40,6 +40,68 @@ namespace {
     return best;
 }
 
+// A part's bone in model space (from its joint along the capsule).
+[[nodiscard]] math::Vec3 bone_of(const RagdollPart& part, const std::vector<math::Transform>& model) {
+    return model[part.joint].rotation * (part.to - part.from);
+}
+
+// The hinge of `part` (bending relative to `parent`): the bend plane is the rest pose's when the limb is bent there;
+// a straight limb bends its end toward `toward`. Positive angles bend further, negative ones straighten.
+[[nodiscard]] HingeLimits hinge_for(const RagdollPart& part, const RagdollPart& parent,
+                                    const std::vector<math::Transform>& model, math::Vec3 toward,
+                                    const RagdollOptions& options) {
+    constexpr float k_min_rest_bend = 0.1f; // radians: below this a limb counts as straight
+    const math::Vec3 upper = math::normalize_or(bone_of(parent, model), math::axis::y);
+    const math::Vec3 lower = math::normalize_or(bone_of(part, model), math::axis::y);
+    const float rest_bend = math::angle_between(upper, lower);
+    const bool bent = rest_bend >= k_min_rest_bend;
+    const math::Vec3 axis = bent ? math::normalize(math::cross(upper, lower))
+                                 : math::normalize_or(math::cross(lower, toward), math::perpendicular(lower));
+    const float bend_so_far = bent ? rest_bend : 0.0f;
+    return {.axis = math::conjugate(model[part.joint].rotation) * axis,
+            .min = -std::min(bend_so_far + options.hinge_extension, std::numbers::pi_v<float>),
+            .max = std::max(options.hinge_bend - bend_so_far, 0.0f)};
+}
+
+// Limbs are chains of parts that start at a branching part and end at a leaf, at least three parts long (thigh, shin,
+// foot; upper arm, forearm, hand; with or without a clavicle). The joint between the limb's two longest consecutive
+// bones (knee, elbow) becomes a hinge. Limbs starting at the root part (legs) bend backward, others (arms) forward.
+void add_hinges(RagdollDesc& desc, const std::vector<math::Transform>& model, const RagdollOptions& options) {
+    std::vector<std::vector<std::size_t>> children(desc.parts.size());
+    for (std::size_t i = 0; i < desc.parts.size(); ++i) {
+        if (desc.parts[i].parent) {
+            children[*desc.parts[i].parent].push_back(i);
+        }
+    }
+    const math::Vec3 forward = math::normalize_or(options.forward, math::axis::z);
+    std::vector<std::size_t> chain;
+    for (std::size_t start = 0; start < desc.parts.size(); ++start) {
+        const std::optional<std::size_t> branch = desc.parts[start].parent;
+        if (!branch || children[*branch].size() < 2) {
+            continue;
+        }
+        chain.assign(1, start);
+        while (children[chain.back()].size() == 1) {
+            chain.push_back(children[chain.back()].front());
+        }
+        if (!children[chain.back()].empty() || chain.size() < 3) {
+            continue; // ends in a branch (a spine) or too short to bend in the middle
+        }
+        const auto length = [&](std::size_t part) {
+            return math::distance(desc.parts[part].from, desc.parts[part].to);
+        };
+        std::size_t hinge = 1;
+        for (std::size_t i = 2; i + 1 < chain.size(); ++i) {
+            if (length(chain[i - 1]) + length(chain[i]) > length(chain[hinge - 1]) + length(chain[hinge])) {
+                hinge = i;
+            }
+        }
+        RagdollPart& part = desc.parts[chain[hinge]];
+        const math::Vec3 toward = *branch == 0 ? -forward : forward;
+        part.limits = hinge_for(part, desc.parts[*part.parent], model, toward, options);
+    }
+}
+
 } // namespace
 
 Result<RagdollDesc> make_ragdoll_desc(const Skeleton& skeleton, const RagdollOptions& options) {
@@ -105,14 +167,17 @@ Result<RagdollDesc> make_ragdoll_desc(const Skeleton& skeleton, const RagdollOpt
         const float part_length = math::length(part.to);
         bone_length[joint] = part_length;
         part.radius = std::clamp(options.radius_fraction * part_length, 0.015f * size, 0.07f * size);
-        part.swing_limit = options.swing_limit;
-        part.twist_min = -options.twist_limit;
-        part.twist_max = options.twist_limit;
+        part.limits = SwingTwistLimits{
+            .swing = options.swing_limit, .twist_min = -options.twist_limit, .twist_max = options.twist_limit};
         part_of[joint] = desc.parts.size();
         desc.parts.push_back(part);
     }
     if (desc.parts.size() < 2) {
         return make_error(ErrorCode::InvalidData, "ragdoll: no bone is long enough for a body");
+    }
+
+    if (options.hinges) {
+        add_hinges(desc, model, options);
     }
 
     // Mass by capsule volume.

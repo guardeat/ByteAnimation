@@ -45,6 +45,7 @@ Player::Player(CharacterModel model)
     : model_(std::move(model))
     , animator_(model_.asset.skeleton)
     , pose_(model_.asset.skeleton)
+    , animated_(model_.asset.skeleton)
     , model_matrices_(model_.asset.skeleton.joint_count())
     , joint_matrices_(model_.asset.skins[0].joints.size()) {
     lines_.reserve(2 * model_matrices_.size() + 6);
@@ -61,34 +62,6 @@ Player::Player(CharacterModel model)
     center_ = (low + high) * 0.5f;
     meters_per_unit_ = size_ > 10.0f ? 0.01f : 1.0f; // rigs over 10 units tall are in centimeters
     add_look_goal();
-}
-
-void Player::start_ragdoll() {
-    const anim::Skeleton& skeleton = model_.asset.skeleton;
-    // A human (1.75 m) weighs about 70 kg; smaller and larger characters by volume.
-    const float height = size_ * meters_per_unit_;
-    const float mass = 70.0f * std::pow(height / 1.75f, 3.0f);
-    anim::Result<anim::RagdollDesc> desc =
-        anim::make_ragdoll_desc(skeleton, {.meters_per_unit = meters_per_unit_, .total_mass = mass});
-    if (!desc) {
-        return; // no pelvis: this model cannot become a ragdoll
-    }
-    auto world = std::make_unique<anim::PhysicsWorld>();
-    world->add_ground(0.0f);
-    anim::Result<anim::Ragdoll> ragdoll = world->create_ragdoll(skeleton, *desc, {}, pose_);
-    if (!ragdoll) {
-        return;
-    }
-    // A push toward the model's side, at the top of the body, so it falls over instead of folding in place.
-    const anim::JointIndex top = look_goal_ ? look_joint_ : static_cast<anim::JointIndex>(skeleton.joint_count() - 1);
-    ragdoll->add_impulse(top, math::cross(math::axis::y, facing_) * (0.25f * mass));
-    world_ = std::move(world);
-    ragdoll_.emplace(*std::move(ragdoll));
-}
-
-void Player::stop_ragdoll() noexcept {
-    ragdoll_.reset(); // before the world it lives in
-    world_.reset();
 }
 
 // The model's forward in its rest pose, estimated from the skeleton: a head well in front of the body (quadrupeds)
@@ -208,12 +181,11 @@ void Player::update(float seconds) {
     update_look_goal();
     animator_.update(seconds);
     pose_ = animator_.pose();
-    if (ragdoll_) {
-        world_->step(seconds);
-        ragdoll_->read_pose(pose_, {}); // parts from the simulation, other joints keep the animation
-    }
     for (float& stiffness : pose_.stiffness()) {
         stiffness *= controls_.stiffness_scale;
+    }
+    if (ragdoll_) {
+        update_ragdoll(seconds);
     }
     anim::to_model_matrices(model_.asset.skeleton, pose_, model_matrices_);
     const anim::GltfSkin& skin = model_.asset.skins[0];

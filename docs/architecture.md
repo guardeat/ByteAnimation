@@ -19,7 +19,7 @@ bytee::math (ByteMath, sibling directory)
    ↑
 bytee::anim            core: skeleton, pose, clips, pose algebra, character, goals       (step 1+)
    ↑
-bytee::anim_physics    Jolt: physics world, ragdolls from skeletons (stiffness motors next) (step 12)
+bytee::anim_physics    Jolt: physics world, ragdolls from skeletons, stiffness motors (steps 12-13)
    ↑
 bytee::anim_importer   glTF → skeleton, skins, clips (cgltf, private)                     (step 4)
 samples/               ByteRender samples (01_clip_player)                                (step 5)
@@ -318,8 +318,26 @@ step so empty object files (from the disabled features) do not warn.
   given (animated) local transforms of other joints; `add_impulse(joint, impulse)`, `set_velocity`, `is_active`,
   `part_of(joint)`. The placement puts model space in the world; the desc's `meters_per_unit` scales model units
   (0.01 for centimeter rigs).
-- Planned (step 13): the animated pose becomes motor targets, stiffness sets motor strength, the simulated pose is
-  blended back per joint by stiffness; joint-specific limits (hinge knees and elbows).
+- **Joint limits** are data: `RagdollPart::limits` is a `JointLimits` variant — `SwingTwistLimits{swing, twist_min,
+  twist_max}` (a ball joint, twist about the bone) or `HingeLimits{axis, min, max}` (rotation about one axis in the
+  joint's rest frame; 0 is the rest pose, positive bends). `make_ragdoll_desc` finds limbs — chains of parts that
+  start at a branching part and end at a leaf, at least three parts long — and makes the joint between the limb's two
+  longest consecutive bones (knee, elbow) a hinge. The bend direction comes from the rest pose when the limb is
+  bent there; a straight limb bends toward `-forward` (legs: limbs starting at the pelvis) or `forward` (arms).
+  Options: `hinges`, `hinge_bend`, `hinge_extension`, `forward`.
+- **Stiffness motors** (`Ragdoll::drive(target, placement)`, once per frame before `step`): every part's joint motor
+  pulls the part's rotation relative to its parent part toward the target pose's; the spring frequency is the joint's
+  stiffness × `RagdollDesc::motor_frequency` (20 Hz, below Jolt's limit of half the step rate; critically damped by
+  default, `motor_damping`), stiffness 0 turns the motor off. The root part has no joint above it: a six-axis
+  constraint to the fixed world (`detail::RootAnchor`, framed at the root's transform at creation) carries motors
+  of the same kind toward the root's target transform (1: held in place, sagging millimeters under the body's weight;
+  0: free). Every drive is a Jolt constraint motor, so the solver resolves them together with the joints: root
+  controllers applied from outside the solver (setting velocities or impulses once per frame) fought the joints and
+  either sagged centimeters or oscillated, and were rejected. Motors are mass-normalized springs, so the same
+  stiffness feels the same on any character.
+- **Blending back** needs no new function: `blend_poses(simulated, animated, 1, animated.stiffness(), out)` shows
+  each joint between its simulated and animated transform by its stiffness (hides motor lag where the pose is held,
+  keeps the simulation where it is limp).
 
 ## 11. Threading
 - Shared data (`Skeleton`, clips, programs) is immutable: safe to read from any thread.
@@ -346,7 +364,7 @@ step so empty object files (from the disabled features) do not warn.
   (CC-BY 4.0).
 - Option `BYTEE_ANIM_BUILD_IMPORTER` (default on) builds the importer and fetches cgltf (pinned, SHA-256).
 - Option `BYTEE_ANIM_BUILD_PHYSICS` (default on) builds the physics module and fetches Jolt; physics tests
-  (`test_ragdoll.cpp`) join the test executable.
+  (`test_ragdoll.cpp`, `test_ragdoll_motors.cpp`) join the test executable.
 - Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds) builds the samples with ByteRender from
   `BYTEE_ANIM_BYTERENDER_DIR` (default: the sibling `../ByteRender`, added with `add_subdirectory`; needs Vulkan).
   The window and ImGui helpers are ByteRender's own sample helpers (`samples/common`), compiled from its tree;
@@ -361,10 +379,11 @@ step so empty object files (from the disabled features) do not warn.
   (feet landing), smooth (inertialized) switches with an adjustable half-life, a look-at goal (the head follows a
   target circling it; the model's facing is estimated from the head position for quadrupeds and the toes for bipeds),
   a Ragdoll button (the character falls in its own physics world; centimeter rigs get 0.01 m per unit, mass by size;
-  `--ragdoll seconds` renders a screenshot that long after the drop)
+  `--ragdoll seconds` renders a screenshot that long after the drop, `--stiffness s` sets the motor strength; Hold
+  root and Blend back options)
   — all driven by an `anim::Character`,
   play / pause / loop / speed, a timeline to scrub, and a stiffness
-  preview. Orbit camera.
+  scale (the ragdoll's motor strength). Orbit camera.
   `--frames N` exits after N frames and also switches model and clip on the way (automated runs).
 - `01_clip_player [model.glb] --screenshot out.ppm [--time t]`: no window; renders one frame offscreen and writes
   it (visual checks in automated runs).

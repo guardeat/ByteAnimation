@@ -101,17 +101,21 @@ void view_section(Player& player) {
     } else if (ImGui::Button("Back to animation")) {
         player.stop_ragdoll();
     }
+    ImGui::SameLine();
+    ImGui::Checkbox("Hold root", &controls.hold_root);
+    ImGui::SameLine();
+    ImGui::Checkbox("Blend back", &controls.blend_back);
+    ImGui::SetNextItemWidth(200.0f);
+    ImGui::SliderFloat("Stiffness", &controls.stiffness_scale, 0.0f, 1.0f, "%.2f");
 
     ImGui::SeparatorText("View");
     ImGui::Checkbox("Mesh", &controls.show_mesh);
     ImGui::SameLine();
     ImGui::Checkbox("Skeleton", &controls.show_skeleton);
-    ImGui::SetNextItemWidth(200.0f);
-    ImGui::SliderFloat("Stiffness (preview)", &controls.stiffness_scale, 0.0f, 1.0f, "%.2f");
     if (player.can_look_at()) {
         ImGui::Checkbox("Look at (IK)", &controls.look_at);
     }
-    ImGui::TextDisabled("Bones: orange holds the pose, blue is limp, green feet are planted. Physics: step 13.");
+    ImGui::TextDisabled("Bones: orange holds the pose, blue is limp, green feet are planted.");
 }
 
 } // namespace

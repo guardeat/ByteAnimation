@@ -98,6 +98,7 @@ int main(int argc, char** argv) {
     std::optional<samples::Player> player{std::in_place, *std::move(loaded)};
 
     player->controls().look_at = options->look_at;
+    player->controls().stiffness_scale = options->stiffness.value_or(1.0f);
     if (options->screenshot) {
         if (options->look_at || options->time) {
             player->set_time(options->time.value_or(0.0f));

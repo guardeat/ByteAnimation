@@ -54,8 +54,10 @@ samples run (zero noise) → one commit.
 - [x] **Step 12 — Ragdoll.** `bytee::anim_physics` (Jolt v5.6.0, private): `PhysicsWorld`, `make_ragdoll_desc`
   (capsules from the skeleton, swing-twist limits, mass by volume), `Ragdoll` (pose in / pose out, impulses). Sample:
   Ragdoll button.
-- [ ] **Step 13 — Stiffness motors.** Animated pose → motor targets, stiffness → strength, per-joint blend back;
-  joint-specific limits (hinge knees and elbows).
+- [x] **Step 13 — Stiffness motors.** `Ragdoll::drive(target, placement)`: joint motors toward the animated pose,
+  stiffness → spring frequency, the root anchored to the world by six motors (all solved by Jolt with the joints);
+  `JointLimits` (`SwingTwistLimits` / `HingeLimits`), hinge knees and elbows found from limb chains; blend back with
+  `blend_poses` by stiffness. Sample: Stiffness slider drives the motors, Hold root, Blend back, `--stiffness`.
 - [ ] **Step 14 — Reactions.** Hit impulses, falling, getting up.
 
 ## Later

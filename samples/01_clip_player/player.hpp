@@ -37,7 +37,9 @@ public:
         bool playing = true;
         bool show_mesh = true;
         bool show_skeleton = true;
-        float stiffness_scale = 1.0f; // preview only: physics comes later
+        float stiffness_scale = 1.0f; // scales the animation's stiffness: motor strength in ragdoll mode
+        bool hold_root = false;       // ragdoll mode: the root's motors hold it at its animated place (else it falls)
+        bool blend_back = false;      // ragdoll mode: show each joint between simulation and animation by stiffness
         bool look_at = false;         // the head follows a target circling the character (a look-at goal)
     };
 
@@ -51,7 +53,8 @@ private:
     bool loop_ = true;
     Controls controls_;
 
-    anim::Pose pose_;                        // the animator's pose with the stiffness preview applied
+    anim::Pose pose_;                        // the animator's pose with the stiffness scale (simulated in ragdoll mode)
+    anim::Pose animated_;                    // ragdoll mode: the animated pose the motors pull toward
     std::vector<math::Mat4> model_matrices_; // per skeleton joint
     std::vector<math::Mat4> joint_matrices_; // per skin joint
     std::vector<LineVertex> lines_;
@@ -63,6 +66,7 @@ private:
     // Ragdoll mode: the character falls as a ragdoll in its own small physics world (ground at y = 0).
     std::unique_ptr<anim::PhysicsWorld> world_;
     std::optional<anim::Ragdoll> ragdoll_;
+    anim::JointIndex ragdoll_root_ = 0; // the joint of the ragdoll's root part
     float meters_per_unit_ = 1.0f;
 
     std::optional<anim::GoalId> look_goal_; // models with a head (or neck) joint
@@ -101,11 +105,12 @@ public:
     [[nodiscard]] float cycle() const noexcept;
     void set_cycle(float cycle) noexcept;
 
-    // Advances the animator (paused: no clip time passes, fades continue), applies the stiffness preview, and
-    // computes model space, skin matrices, skeleton lines and the event log.
+    // Advances the animator (paused: no clip time passes, fades continue), applies the stiffness scale, simulates the
+    // ragdoll (in ragdoll mode), and computes model space, skin matrices, skeleton lines and the event log.
     void update(float seconds);
 
-    // Ragdoll mode: drops the character from its current pose (with a small push); stop returns to the animation.
+    // Ragdoll mode: drops the character from its current pose (with a small push) as a powered ragdoll whose motors
+    // pull toward the animation as hard as its (scaled) stiffness says; stop returns to the animation.
     void start_ragdoll();
     void stop_ragdoll() noexcept;
     [[nodiscard]] bool is_ragdoll() const noexcept { return ragdoll_.has_value(); }
@@ -126,6 +131,7 @@ private:
     void update_lines();
     void add_look_goal();
     void update_look_goal();
+    void update_ragdoll(float seconds);
 };
 
 // Shows `player` from `camera` in `pass`, for a target of the given aspect ratio; the player's drawing data must stay

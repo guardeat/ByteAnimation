@@ -5,6 +5,7 @@ add_library(bytee_anim_physics STATIC
     src/jolt_runtime.cpp
     src/physics_world.cpp
     src/ragdoll.cpp
+    src/ragdoll_build.cpp
     src/ragdoll_desc.cpp
 )
 add_library(bytee::anim_physics ALIAS bytee_anim_physics)

@@ -1,9 +1,5 @@
 #include "physics_impl.hpp"
 
-#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
-#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
-#include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
-#include <Jolt/Skeleton/Skeleton.h>
 #include <algorithm>
 #include <utility>
 
@@ -11,107 +7,46 @@ namespace bytee::anim {
 
 namespace {
 
-// The capsule of `part` in its joint's frame, in meters.
-JPH::Ref<JPH::ShapeSettings> capsule_of(const RagdollPart& part, float meters_per_unit) {
-    const math::Vec3 from = part.from * meters_per_unit;
-    const math::Vec3 to = part.to * meters_per_unit;
-    const float radius = part.radius * meters_per_unit;
-    const float length = math::distance(from, to);
-    // Jolt capsules run along +Y; the caps add the radius at both ends.
-    const float half_height = std::max(0.5f * length - 0.5f * radius, 1e-3f);
-    const math::Quat along = math::from_to(math::axis::y, math::normalize_or(to - from, math::axis::y));
-    return new JPH::RotatedTranslatedShapeSettings(detail::to_jolt((from + to) * 0.5f), detail::to_jolt(along),
-                                                   new JPH::CapsuleShapeSettings(half_height, radius));
+// A motor's spring for `stiffness`: frequency stiffness * the desc's (mass-independent), or off at stiffness 0.
+JPH::EMotorState configure_motor(JPH::MotorSettings& motor, float stiffness, const detail::RagdollImpl& impl) {
+    if (stiffness <= 0.0f) {
+        return JPH::EMotorState::Off;
+    }
+    motor.mSpringSettings = JPH::SpringSettings{JPH::ESpringMode::FrequencyAndDamping, stiffness * impl.motor_frequency,
+                                                impl.motor_damping};
+    return JPH::EMotorState::Position;
 }
 
-// A swing-twist limit at the part's joint: twisting about the bone, swinging away from it.
-JPH::Ref<JPH::SwingTwistConstraintSettings> limits_of(const RagdollPart& part, const math::Transform& world) {
-    const math::Vec3 bone = math::normalize_or(world.rotation * (part.to - part.from), math::axis::y);
-    auto settings = new JPH::SwingTwistConstraintSettings();
-    settings->mSpace = JPH::EConstraintSpace::WorldSpace;
-    settings->mPosition1 = settings->mPosition2 = detail::to_jolt(world.translation);
-    settings->mTwistAxis1 = settings->mTwistAxis2 = detail::to_jolt(bone);
-    settings->mPlaneAxis1 = settings->mPlaneAxis2 = detail::to_jolt(math::perpendicular(bone));
-    settings->mNormalHalfConeAngle = part.swing_limit;
-    settings->mPlaneHalfConeAngle = part.swing_limit;
-    settings->mTwistMinAngle = part.twist_min;
-    settings->mTwistMaxAngle = part.twist_max;
-    return settings;
+// Drives a part's joint toward `relative`: the part's rotation relative to its parent part.
+void drive_joint(const detail::RagdollImpl& impl, JPH::HingeConstraint& hinge, float stiffness, math::Quat relative) {
+    hinge.SetMotorState(configure_motor(hinge.GetMotorSettings(), stiffness, impl));
+    hinge.SetTargetOrientationBS(detail::to_jolt(relative));
+}
+
+void drive_joint(const detail::RagdollImpl& impl, JPH::SwingTwistConstraint& joint, float stiffness,
+                 math::Quat relative) {
+    const JPH::EMotorState state = configure_motor(joint.GetSwingMotorSettings(), stiffness, impl);
+    configure_motor(joint.GetTwistMotorSettings(), stiffness, impl);
+    joint.SetSwingMotorState(state);
+    joint.SetTwistMotorState(state);
+    joint.SetTargetOrientationBS(detail::to_jolt(relative));
+}
+
+// Drives a root part toward `target` (its joint's world transform) with its anchor's six motors.
+void drive_root(const detail::RagdollImpl& impl, detail::RootAnchor& anchor, float stiffness,
+                const math::Transform& target) {
+    using Axis = JPH::SixDOFConstraintSettings::EAxis;
+    JPH::SixDOFConstraint& constraint = *anchor.constraint;
+    for (int axis = 0; axis < Axis::Num; ++axis) {
+        const auto each = static_cast<Axis>(axis);
+        constraint.SetMotorState(each, configure_motor(constraint.GetMotorSettings(each), stiffness, impl));
+    }
+    constraint.SetTargetPositionCS(detail::to_jolt(target.translation - anchor.origin));
+    constraint.SetTargetOrientationCS(
+        detail::to_jolt(math::normalize(target.rotation * math::conjugate(anchor.rotation))));
 }
 
 } // namespace
-
-Result<Ragdoll> PhysicsWorld::create_ragdoll(const Skeleton& skeleton, const RagdollDesc& desc,
-                                             const math::Transform& placement, const Pose& pose) {
-    if (desc.skeleton_fingerprint != skeleton.fingerprint()) {
-        return make_error(ErrorCode::InvalidArgument, "create_ragdoll: the desc was made for another skeleton");
-    }
-    if (pose.joint_count() != skeleton.joint_count()) {
-        return make_error(ErrorCode::InvalidArgument, "create_ragdoll: the pose has {} joints, the skeleton {}",
-                          pose.joint_count(), skeleton.joint_count());
-    }
-    if (desc.parts.empty()) {
-        return make_error(ErrorCode::InvalidArgument, "create_ragdoll: the desc has no parts");
-    }
-
-    auto impl = std::make_unique<detail::RagdollImpl>();
-    impl->system = &impl_->system;
-    impl->skeleton = &skeleton;
-    impl->meters_per_unit = desc.meters_per_unit;
-    impl->part_of_joint.assign(skeleton.joint_count(), std::nullopt);
-    impl->matrices.resize(desc.parts.size());
-    impl->model.resize(skeleton.joint_count());
-    to_model(skeleton, pose, impl->model);
-    const math::Transform to_world = detail::world_from_model(placement, desc.meters_per_unit);
-
-    auto jolt_skeleton = new JPH::Skeleton();
-    impl->settings = new JPH::RagdollSettings();
-    impl->settings->mSkeleton = jolt_skeleton;
-    impl->settings->mParts.resize(desc.parts.size());
-    for (std::size_t i = 0; i < desc.parts.size(); ++i) {
-        const RagdollPart& part = desc.parts[i];
-        if (part.joint >= skeleton.joint_count() || (part.parent && *part.parent >= i)) {
-            return make_error(ErrorCode::InvalidArgument, "create_ragdoll: part {} is not valid for this skeleton", i);
-        }
-        jolt_skeleton->AddJoint(std::string{skeleton.name(part.joint)},
-                                part.parent ? static_cast<int>(*part.parent) : -1);
-        impl->part_of_joint[part.joint] = i;
-        impl->part_joints.push_back(part.joint);
-
-        const math::Transform world = to_world * impl->model[part.joint];
-        JPH::RagdollSettings::Part& body = impl->settings->mParts[i];
-        body.SetShapeSettings(capsule_of(part, desc.meters_per_unit));
-        body.mPosition = detail::to_jolt(world.translation);
-        body.mRotation = detail::to_jolt(world.rotation);
-        body.mMotionType = JPH::EMotionType::Dynamic;
-        body.mObjectLayer = detail::layers::k_moving;
-        body.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
-        body.mMassPropertiesOverride.mMass = part.mass;
-        if (part.parent) {
-            body.mToParent = limits_of(part, world);
-        }
-    }
-    // Joints without a part follow their nearest ancestor's part (none above the pelvis).
-    for (JointIndex joint = 0; joint < skeleton.joint_count(); ++joint) {
-        const JointIndex parent = skeleton.parent(joint);
-        if (!impl->part_of_joint[joint] && parent != k_no_parent) {
-            impl->part_of_joint[joint] = impl->part_of_joint[parent];
-        }
-    }
-
-    jolt_skeleton->CalculateParentJointIndices();
-    impl->settings->Stabilize();
-    impl->settings->DisableParentChildCollisions();
-    impl->settings->CalculateBodyIndexToConstraintIndex();
-    impl->settings->CalculateConstraintIndexToBodyIdxPair();
-    impl->ragdoll = impl->settings->CreateRagdoll(impl_->next_group++, 0, &impl_->system);
-    if (impl->ragdoll == nullptr) {
-        return make_error(ErrorCode::InvalidArgument, "create_ragdoll: the world has no room for {} more bodies",
-                          desc.parts.size());
-    }
-    impl->ragdoll->AddToPhysicsSystem(JPH::EActivation::Activate);
-    return Ragdoll{std::move(impl)};
-}
 
 Ragdoll::Ragdoll(std::unique_ptr<detail::RagdollImpl> impl) noexcept
     : impl_(std::move(impl)) {}
@@ -120,7 +55,7 @@ Ragdoll& Ragdoll::operator=(Ragdoll&&) noexcept = default;
 Ragdoll::~Ragdoll() = default;
 
 std::size_t Ragdoll::part_count() const noexcept {
-    return impl_->part_joints.size();
+    return impl_->parts.size();
 }
 
 std::optional<std::size_t> Ragdoll::part_of(JointIndex joint) const noexcept {
@@ -133,8 +68,8 @@ void Ragdoll::set_pose(const Pose& pose, const math::Transform& placement) noexc
     detail::RagdollImpl& impl = *impl_;
     to_model(*impl.skeleton, pose, impl.model);
     const math::Transform to_world = detail::world_from_model(placement, impl.meters_per_unit);
-    for (std::size_t i = 0; i < impl.part_joints.size(); ++i) {
-        const math::Transform world = to_world * impl.model[impl.part_joints[i]];
+    for (std::size_t i = 0; i < impl.parts.size(); ++i) {
+        const math::Transform world = to_world * impl.model[impl.parts[i].joint];
         impl.matrices[i] =
             JPH::Mat44::sRotationTranslation(detail::to_jolt(world.rotation), detail::to_jolt(world.translation));
     }
@@ -155,7 +90,7 @@ void Ragdoll::read_pose(Pose& pose, const math::Transform& placement) const noex
     for (JointIndex joint = 0; joint < skeleton.joint_count(); ++joint) {
         const std::optional<std::size_t> part = impl.part_of_joint[joint];
         const JointIndex parent = skeleton.parent(joint);
-        if (part && impl.part_joints[*part] == joint) {
+        if (part && impl.parts[*part].joint == joint) {
             const JPH::Mat44& matrix = impl.matrices[*part];
             const math::Transform world{detail::to_math(JPH::Vec3(root) + matrix.GetTranslation()),
                                         math::normalize(detail::to_math(matrix.GetQuaternion())),
@@ -171,13 +106,42 @@ void Ragdoll::read_pose(Pose& pose, const math::Transform& placement) const noex
     }
 }
 
+void Ragdoll::drive(const Pose& target, const math::Transform& placement) noexcept {
+    detail::RagdollImpl& impl = *impl_;
+    BYTEE_ANIM_ASSERT(target.joint_count() == impl.skeleton->joint_count(), "the target has {} joints, the skeleton {}",
+                      target.joint_count(), impl.skeleton->joint_count());
+    to_model(*impl.skeleton, target, impl.model);
+    const math::Transform to_world = detail::world_from_model(placement, impl.meters_per_unit);
+    bool any_motor = false;
+    for (detail::RagdollPartState& part : impl.parts) {
+        const float stiffness = std::clamp(target.stiffness()[part.joint], 0.0f, 1.0f);
+        any_motor = any_motor || stiffness > 0.0f;
+        if (auto* anchor = std::get_if<detail::RootAnchor>(&part.motor)) {
+            drive_root(impl, *anchor, stiffness, to_world * impl.model[part.joint]);
+            continue;
+        }
+        // Bodies are their joints' frames, so the target of a part relative to its parent part is the same relative
+        // rotation in model space (the placement cancels out).
+        const math::Quat relative = math::normalize(
+            math::conjugate(impl.model[impl.parts[*part.parent].joint].rotation) * impl.model[part.joint].rotation);
+        if (auto* const* hinge = std::get_if<JPH::HingeConstraint*>(&part.motor)) {
+            drive_joint(impl, **hinge, stiffness, relative);
+        } else {
+            drive_joint(impl, *std::get<JPH::SwingTwistConstraint*>(part.motor), stiffness, relative);
+        }
+    }
+    if (any_motor) {
+        impl.ragdoll->Activate(); // a sleeping ragdoll would ignore its motors
+    }
+}
+
 void Ragdoll::add_impulse(JointIndex joint, math::Vec3 impulse) noexcept {
     const std::optional<std::size_t> part = part_of(joint);
     if (!part) {
         return;
     }
-    impl_->system->GetBodyInterface().AddImpulse(impl_->ragdoll->GetBodyID(static_cast<int>(*part)),
-                                                 detail::to_jolt(impulse));
+    impl_->world->system.GetBodyInterface().AddImpulse(impl_->ragdoll->GetBodyID(static_cast<int>(*part)),
+                                                       detail::to_jolt(impulse));
 }
 
 void Ragdoll::set_velocity(math::Vec3 velocity) noexcept {

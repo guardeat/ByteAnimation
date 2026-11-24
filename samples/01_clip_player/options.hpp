@@ -5,6 +5,7 @@
 //   01_clip_player [model.glb] --screenshot out.ppm [--time seconds]
 //   --look-at: the head follows a target circling the character (IK)
 //   --ragdoll seconds: the screenshot shows the character that long after dropping it as a ragdoll
+//   --stiffness s: scales the animation's stiffness (the ragdoll's motor strength), in [0, 1]
 
 #include <cstdint>
 #include <expected>
@@ -27,6 +28,7 @@ struct Options {
     std::optional<float> time;             // --time: the screenshot's time into the first clip, in seconds
     bool look_at = false;                  // --look-at: start with the look-at goal on
     std::optional<float> ragdoll;          // --ragdoll: seconds of ragdoll simulation before the screenshot
+    std::optional<float> stiffness;        // --stiffness: the stiffness scale to start with
 };
 
 // The error is a message for the user.

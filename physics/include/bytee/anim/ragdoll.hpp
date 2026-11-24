@@ -5,8 +5,13 @@
 //   const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton, {.meters_per_unit = 0.01f});   // a cm rig
 //   anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, placement, character.pose());
 //   ragdoll.add_impulse(head, {0.0f, 0.0f, -30.0f});
+//   // every frame:
+//   ragdoll.drive(character.pose(), placement);   // motors pull toward the animation, as hard as its stiffness says
 //   world.step(dt);
 //   ragdoll.read_pose(pose, placement);   // the simulated pose, ready for skinning
+//
+// To show each joint between the simulation and the animation by its stiffness (hiding motor lag where the pose is
+// held): blend_poses(simulated, animated, 1.0f, animated.stiffness(), out).
 //
 // A desc is plain data (edit it before creating ragdolls: radii, masses, limits). Joints without a part (short twist
 // bones, root nodes above the pelvis, fingers below the minimum length) follow their nearest part with their animated
@@ -22,11 +27,31 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <variant>
 #include <vector>
 
 namespace bytee::anim {
 
 class PhysicsWorld;
+
+// A ball joint (hips, shoulders, spine): the bone swings up to `swing` radians away from its rest direction and twists
+// about it within [twist_min, twist_max].
+struct SwingTwistLimits {
+    float swing = math::radians(45.0f);
+    float twist_min = math::radians(-25.0f);
+    float twist_max = math::radians(25.0f);
+};
+
+// A hinge (knee, elbow): rotation about `axis` only (in the joint's rest frame), within [min, max] radians. 0 is the
+// rest pose and positive angles bend, so min <= 0 <= max.
+struct HingeLimits {
+    math::Vec3 axis{1.0f, 0.0f, 0.0f};
+    float min = math::radians(-5.0f);
+    float max = math::radians(150.0f);
+};
+
+// How a part may rotate relative to its parent part (ignored for the root part).
+using JointLimits = std::variant<SwingTwistLimits, HingeLimits>;
 
 // One rigid body of a ragdoll: a capsule following a bone, in its joint's local frame (model units).
 struct RagdollPart {
@@ -36,17 +61,17 @@ struct RagdollPart {
     math::Vec3 to;
     float radius = 0.0f;
     float mass = 1.0f; // kg
-    // Joint limits relative to the parent part (radians): how far the bone may swing away from its rest direction,
-    // and twist around it.
-    float swing_limit = math::radians(45.0f);
-    float twist_min = math::radians(-25.0f);
-    float twist_max = math::radians(25.0f);
+    JointLimits limits;
 };
 
 struct RagdollDesc {
     std::uint64_t skeleton_fingerprint = 0;
     float meters_per_unit = 1.0f;
     std::vector<RagdollPart> parts; // parents first
+    // Joint motors (Ragdoll::drive): a spring of this frequency (Hz) at stiffness 1, with this damping ratio
+    // (1: critically damped). Springs are mass-independent: the same stiffness feels the same on any character.
+    float motor_frequency = 20.0f;
+    float motor_damping = 1.0f;
 };
 
 struct RagdollOptions {
@@ -58,11 +83,19 @@ struct RagdollOptions {
     float radius_fraction = 0.3f;
     float swing_limit = math::radians(45.0f);
     float twist_limit = math::radians(25.0f);
+    // Knees and elbows become hinges bending up to hinge_bend from straight, and straightening hinge_extension past it.
+    bool hinges = true;
+    float hinge_bend = math::radians(150.0f);
+    float hinge_extension = math::radians(5.0f);
+    // The character's forward in its rest pose (model space): straight legs bend backward, straight arms forward.
+    math::Vec3 forward{0.0f, 0.0f, 1.0f};
 };
 
 // A ragdoll for `skeleton` from its rest pose: the pelvis (the first joint with two or more children) becomes the root
 // part; below it, every bone of at least the minimum length becomes a capsule from its joint to its main child (the
 // child with the largest subtree); end joints (head, hands, feet) get a short capsule continuing their parent's bone.
+// Limbs (chains of parts from a branching part to a leaf, three or more long) get a hinge between their two longest
+// consecutive bones (knee, elbow); every other joint is a swing-twist joint.
 // ErrorCode::InvalidData when the skeleton has no branching joint or no bone long enough.
 [[nodiscard]] Result<RagdollDesc> make_ragdoll_desc(const Skeleton& skeleton, const RagdollOptions& options = {});
 
@@ -91,6 +124,14 @@ public:
     // transforms, other joints keep the local transforms `pose` already holds (so pass the animated pose in). No
     // allocation.
     void read_pose(Pose& pose, const math::Transform& placement) const noexcept;
+
+    // Powered ragdoll: pulls every part toward `target` placed at `placement`, as hard as the target's stiffness says.
+    // Each part's joint motor drives the part's rotation relative to its parent part toward the target's; the root
+    // part (no joint above it) is anchored to the world by six motors pulling it toward its target transform. Motors
+    // are springs of frequency stiffness * desc.motor_frequency, solved with the joints (stiffness 0 turns them off:
+    // a limp joint, a free root). Call once per frame before PhysicsWorld::step; never calling it leaves the ragdoll
+    // limp. No allocation.
+    void drive(const Pose& target, const math::Transform& placement) noexcept;
 
     // An impulse (N·s, world space) at the joint's part, e.g. a hit.
     void add_impulse(JointIndex joint, math::Vec3 impulse) noexcept;
