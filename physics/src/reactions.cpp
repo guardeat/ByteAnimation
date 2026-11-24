@@ -1,0 +1,196 @@
+#include <bytee/anim/reactions.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace bytee::anim {
+
+namespace {
+
+// `joint` in model space, walking its ancestors (no buffer: only one joint is needed).
+[[nodiscard]] math::Transform model_of(const Skeleton& skeleton, const Pose& pose, JointIndex joint) noexcept {
+    math::Transform model = pose.local(joint);
+    for (JointIndex up = skeleton.parent(joint); up != k_no_parent; up = skeleton.parent(up)) {
+        model = pose.local(up) * model;
+    }
+    return model;
+}
+
+// Where a lying character gets up, and which way it faces: the placement that puts the root, as it was animated when
+// the fall began (`fall_root`), over the lying root (`lying_root`, model space at `placement`): the same horizontal
+// position and heading (the turn about world up), the placement's height kept.
+struct Landing {
+    math::Transform placement;
+    Facing facing = Facing::Up;
+};
+
+[[nodiscard]] Landing landing(const math::Transform& lying_root, const math::Transform& fall_root,
+                              const math::Transform& placement, float meters_per_unit, math::Vec3 forward) noexcept {
+    // How the root turned since the fall began, in world space.
+    const math::Quat turn = placement.rotation * lying_root.rotation * math::conjugate(fall_root.rotation);
+    const math::Quat heading = math::swing_twist(math::normalize(turn), math::axis::y).twist;
+    const math::Vec3 lying_position =
+        placement.translation + placement.rotation * (lying_root.translation * meters_per_unit);
+    math::Vec3 translation = lying_position - heading * (fall_root.translation * meters_per_unit);
+    translation.y = placement.translation.y;
+    const math::Vec3 facing = turn * forward; // turn includes the placement: model forward to world now
+    return {.placement = {.translation = translation, .rotation = heading},
+            .facing = facing.y >= 0.0f ? Facing::Up : Facing::Down};
+}
+
+} // namespace
+
+Reactions::Reactions(Ragdoll ragdoll, const Skeleton& skeleton, const math::Transform& placement,
+                     const ReactionOptions& options)
+    : ragdoll_(std::move(ragdoll))
+    , skeleton_(&skeleton)
+    , options_(options)
+    , placement_(placement)
+    , dips_(skeleton.joint_count(), 0.0f)
+    , depth_(skeleton.joint_count(), 0)
+    , target_(skeleton)
+    , lying_(skeleton) {
+    for (JointIndex joint = 0; joint < skeleton.joint_count(); ++joint) {
+        const JointIndex parent = skeleton.parent(joint);
+        depth_[joint] = parent == k_no_parent ? 0 : depth_[parent] + 1; // parents come first
+    }
+}
+
+void Reactions::hit(JointIndex joint, math::Vec3 impulse) noexcept {
+    BYTEE_ANIM_ASSERT(joint < dips_.size(), "joint {} out of range [0, {})", joint, dips_.size());
+    ragdoll_.add_impulse(joint, impulse);
+    if (state_ != ReactionState::Animated) {
+        return;
+    }
+    if (math::length(impulse) >= options_.knock_down_speed * ragdoll_.mass()) {
+        fall();
+        return;
+    }
+    const float dip = 1.0f - std::clamp(options_.hit_stiffness, 0.0f, 1.0f);
+    for (JointIndex other = 0; other < dips_.size(); ++other) {
+        const float spread = std::pow(options_.hit_spread, static_cast<float>(distance(joint, other)));
+        dips_[other] = std::max(dips_[other], dip * spread);
+    }
+}
+
+void Reactions::fall() noexcept {
+    if (state_ != ReactionState::Animated && state_ != ReactionState::GettingUp) {
+        return;
+    }
+    fall_root_ = model_of(*skeleton_, target_, ragdoll_.part_joint(0));
+    state_ = ReactionState::Falling;
+    state_time_ = 0.0f;
+    settled_time_ = 0.0f;
+}
+
+bool Reactions::get_up() noexcept {
+    if (state_ != ReactionState::Lying) {
+        return false;
+    }
+    lying_ = target_;
+    ragdoll_.read_pose(lying_, placement_);
+    const Landing landed = landing(model_of(*skeleton_, lying_, ragdoll_.part_joint(0)), fall_root_, placement_,
+                                   ragdoll_.meters_per_unit(), options_.forward);
+    placement_ = landed.placement;
+    facing_ = landed.facing;
+    ragdoll_.read_pose(lying_, placement_); // the lying pose as seen from where the character gets up
+    state_ = ReactionState::GettingUp;
+    state_time_ = 0.0f;
+    return true;
+}
+
+void Reactions::drive(const Pose& animated, float seconds) noexcept {
+    state_time_ += seconds;
+    target_ = animated;
+    switch (state_) {
+    case ReactionState::Animated: {
+        const float recovered = options_.recovery_time > 0.0f ? seconds / options_.recovery_time : 1.0f;
+        for (JointIndex joint = 0; joint < dips_.size(); ++joint) {
+            dips_[joint] = std::max(dips_[joint] - recovered, 0.0f);
+            target_.stiffness()[joint] *= 1.0f - dips_[joint];
+        }
+        break;
+    }
+    case ReactionState::Falling:
+    case ReactionState::Lying:
+        for (float& stiffness : target_.stiffness()) {
+            stiffness = std::min(stiffness, options_.fall_stiffness);
+        }
+        target_.stiffness()[ragdoll_.part_joint(0)] = 0.0f; // nothing holds the body up
+        if (state_ == ReactionState::Falling) {
+            update_falling(seconds);
+        } else if (options_.get_up_delay && state_time_ >= *options_.get_up_delay) {
+            get_up();
+        }
+        break;
+    case ReactionState::GettingUp: {
+        const float progress =
+            options_.get_up_time > 0.0f ? math::smoothstep(0.0f, options_.get_up_time, state_time_) : 1.0f;
+        blend_poses(lying_, animated, progress, {}, target_); // stiffness rises from muscle tone to the animation's
+        ragdoll_.set_pose(target_, placement_);
+        if (progress >= 1.0f) {
+            state_ = ReactionState::Animated;
+            state_time_ = 0.0f;
+            std::ranges::fill(dips_, 0.0f);
+        }
+        break;
+    }
+    }
+    ragdoll_.drive(target_, placement_);
+}
+
+void Reactions::read_pose(Pose& out) const noexcept {
+    out = target_;
+    switch (state_) {
+    case ReactionState::Animated:
+        ragdoll_.read_pose(out, placement_);
+        blend_poses(out, target_, 1.0f, target_.stiffness(), out); // held joints show the animation
+        break;
+    case ReactionState::Falling:
+    case ReactionState::Lying: ragdoll_.read_pose(out, placement_); break;
+    case ReactionState::GettingUp: break; // the blended pose the ragdoll was placed at
+    }
+}
+
+float Reactions::hit_stiffness(JointIndex joint) const noexcept {
+    BYTEE_ANIM_ASSERT(joint < dips_.size(), "joint {} out of range [0, {})", joint, dips_.size());
+    return 1.0f - dips_[joint];
+}
+
+void Reactions::set_placement(const math::Transform& placement) noexcept {
+    if (state_ == ReactionState::Animated) {
+        placement_ = placement;
+    }
+}
+
+// Joints between `a` and `b` along the skeleton (through their closest common ancestor).
+std::size_t Reactions::distance(JointIndex a, JointIndex b) const noexcept {
+    JointIndex common = a;
+    while (common != k_no_parent && common != b && !skeleton_->is_ancestor(common, b)) {
+        common = skeleton_->parent(common);
+    }
+    if (common == k_no_parent) {
+        return depth_[a] + depth_[b] + 1; // separate trees: farther than anything within one
+    }
+    return depth_[a] + depth_[b] - 2 * depth_[common];
+}
+
+void Reactions::update_falling(float seconds) noexcept {
+    settled_time_ = ragdoll_.max_speed() < options_.settle_speed ? settled_time_ + seconds : 0.0f;
+    if (settled_time_ >= options_.settle_time) {
+        lie_down();
+    }
+}
+
+void Reactions::lie_down() noexcept {
+    lying_ = target_;
+    ragdoll_.read_pose(lying_, placement_);
+    facing_ = landing(model_of(*skeleton_, lying_, ragdoll_.part_joint(0)), fall_root_, placement_,
+                      ragdoll_.meters_per_unit(), options_.forward)
+                  .facing;
+    state_ = ReactionState::Lying;
+    state_time_ = 0.0f;
+}
+
+} // namespace bytee::anim

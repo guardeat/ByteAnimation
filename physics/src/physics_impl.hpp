@@ -52,6 +52,7 @@ struct RagdollImpl {
     PhysicsWorldImpl* world = nullptr;
     const Skeleton* skeleton = nullptr;
     float meters_per_unit = 1.0f;
+    float mass = 0.0f; // kg, all parts
     float motor_frequency = 20.0f;
     float motor_damping = 1.0f;
     JPH::Ref<JPH::RagdollSettings> settings;

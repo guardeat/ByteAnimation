@@ -58,6 +58,19 @@ std::size_t Ragdoll::part_count() const noexcept {
     return impl_->parts.size();
 }
 
+JointIndex Ragdoll::part_joint(std::size_t part) const noexcept {
+    BYTEE_ANIM_ASSERT(part < impl_->parts.size(), "part {} out of range [0, {})", part, impl_->parts.size());
+    return impl_->parts[part].joint;
+}
+
+float Ragdoll::mass() const noexcept {
+    return impl_->mass;
+}
+
+float Ragdoll::meters_per_unit() const noexcept {
+    return impl_->meters_per_unit;
+}
+
 std::optional<std::size_t> Ragdoll::part_of(JointIndex joint) const noexcept {
     BYTEE_ANIM_ASSERT(joint < impl_->part_of_joint.size(), "joint {} out of range [0, {})", joint,
                       impl_->part_of_joint.size());
@@ -146,6 +159,15 @@ void Ragdoll::add_impulse(JointIndex joint, math::Vec3 impulse) noexcept {
 
 void Ragdoll::set_velocity(math::Vec3 velocity) noexcept {
     impl_->ragdoll->SetLinearVelocity(detail::to_jolt(velocity));
+}
+
+float Ragdoll::max_speed() const noexcept {
+    const JPH::BodyInterface& bodies = impl_->world->system.GetBodyInterface();
+    float fastest = 0.0f;
+    for (const JPH::BodyID body : impl_->ragdoll->GetBodyIDs()) {
+        fastest = std::max(fastest, bodies.GetLinearVelocity(body).Length());
+    }
+    return fastest;
 }
 
 bool Ragdoll::is_active() const noexcept {

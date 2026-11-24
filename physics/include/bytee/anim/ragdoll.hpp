@@ -114,6 +114,11 @@ public:
     ~Ragdoll();
 
     [[nodiscard]] std::size_t part_count() const noexcept;
+    // The joint of a part (part 0 is the root part).
+    [[nodiscard]] JointIndex part_joint(std::size_t part) const noexcept;
+    // Total mass of the parts (kg) and the desc's scale (model units to meters).
+    [[nodiscard]] float mass() const noexcept;
+    [[nodiscard]] float meters_per_unit() const noexcept;
     // The part a joint's body is (the joint itself, or its nearest ancestor with a part); none above the pelvis.
     [[nodiscard]] std::optional<std::size_t> part_of(JointIndex joint) const noexcept;
 
@@ -138,6 +143,8 @@ public:
     // Sets every part's velocity (m/s), e.g. the character's velocity when it falls.
     void set_velocity(math::Vec3 velocity) noexcept;
 
+    // The linear speed of the fastest part (m/s).
+    [[nodiscard]] float max_speed() const noexcept;
     // True while any part is still moving (not asleep).
     [[nodiscard]] bool is_active() const noexcept;
 

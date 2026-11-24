@@ -45,7 +45,6 @@ Player::Player(CharacterModel model)
     : model_(std::move(model))
     , animator_(model_.asset.skeleton)
     , pose_(model_.asset.skeleton)
-    , animated_(model_.asset.skeleton)
     , model_matrices_(model_.asset.skeleton.joint_count())
     , joint_matrices_(model_.asset.skins[0].joints.size()) {
     lines_.reserve(2 * model_matrices_.size() + 6);
@@ -184,13 +183,13 @@ void Player::update(float seconds) {
     for (float& stiffness : pose_.stiffness()) {
         stiffness *= controls_.stiffness_scale;
     }
-    if (ragdoll_) {
-        update_ragdoll(seconds);
+    if (reactions_) {
+        update_physics(seconds);
     }
     anim::to_model_matrices(model_.asset.skeleton, pose_, model_matrices_);
     const anim::GltfSkin& skin = model_.asset.skins[0];
     for (std::size_t j = 0; j < skin.joints.size(); ++j) {
-        joint_matrices_[j] = model_matrices_[skin.joints[j]] * skin.inverse_bind_matrices[j];
+        joint_matrices_[j] = placed_ * model_matrices_[skin.joints[j]] * skin.inverse_bind_matrices[j];
     }
     const std::chrono::duration<double, std::micro> elapsed = std::chrono::steady_clock::now() - start;
     evaluate_microseconds_ = 0.95 * evaluate_microseconds_ + 0.05 * elapsed.count();
@@ -258,14 +257,14 @@ void Player::update_lines() {
         }
         const bool planted = contact_clip != nullptr && contact_clip->in_contact(joint, contact_time);
         const math::Vec4 color = planted ? k_planted : math::lerp(k_limp, k_stiff, pose_.stiffness()[joint]);
-        lines_.push_back({model_matrices_[parent].columns[3].xyz(), color});
-        lines_.push_back({model_matrices_[joint].columns[3].xyz(), color});
+        lines_.push_back({math::transform_point(placed_, model_matrices_[parent].columns[3].xyz()), color});
+        lines_.push_back({math::transform_point(placed_, model_matrices_[joint].columns[3].xyz()), color});
     }
     if (look_goal_ && controls_.look_at) { // the target: a small cross
         const float arm = 0.05f * size_;
         for (const math::Vec3 axis : {math::axis::x, math::axis::y, math::axis::z}) {
-            lines_.push_back({look_target_ - axis * arm, k_target});
-            lines_.push_back({look_target_ + axis * arm, k_target});
+            lines_.push_back({math::transform_point(placed_, look_target_ - axis * arm), k_target});
+            lines_.push_back({math::transform_point(placed_, look_target_ + axis * arm), k_target});
         }
     }
 }

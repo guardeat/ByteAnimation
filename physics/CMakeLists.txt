@@ -7,6 +7,7 @@ add_library(bytee_anim_physics STATIC
     src/ragdoll.cpp
     src/ragdoll_build.cpp
     src/ragdoll_desc.cpp
+    src/reactions.cpp
 )
 add_library(bytee::anim_physics ALIAS bytee_anim_physics)
 target_include_directories(bytee_anim_physics PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)

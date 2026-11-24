@@ -58,7 +58,11 @@ samples run (zero noise) → one commit.
   stiffness → spring frequency, the root anchored to the world by six motors (all solved by Jolt with the joints);
   `JointLimits` (`SwingTwistLimits` / `HingeLimits`), hinge knees and elbows found from limb chains; blend back with
   `blend_poses` by stiffness. Sample: Stiffness slider drives the motors, Hold root, Blend back, `--stiffness`.
-- [ ] **Step 14 — Reactions.** Hit impulses, falling, getting up.
+- [x] **Step 14 — Reactions.** `Reactions` (physics module) owns a ragdoll: Animated (motors hold the animation,
+  blended back by stiffness), hits dip stiffness around the joint and recover, hard hits knock down; Falling (root
+  released, muscle tone), Lying (settled; `facing()` up / down), GettingUp (placement moved under the body, lying
+  pose blended into the animation). Ragdoll `mass`, `max_speed`, `part_joint`. Sample: Reactions mode (Hit, Knock
+  down, Get up).
 
 ## Later
 - State rules (conditional transitions), root rotation extraction

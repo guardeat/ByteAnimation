@@ -13,7 +13,7 @@
 #include <bytee/anim/physics_world.hpp>
 #include <bytee/anim/pose.hpp>
 #include <bytee/anim/program.hpp>
-#include <bytee/anim/ragdoll.hpp>
+#include <bytee/anim/reactions.hpp>
 #include <bytee/math/mat.hpp>
 
 #include <cstddef>
@@ -37,9 +37,7 @@ public:
         bool playing = true;
         bool show_mesh = true;
         bool show_skeleton = true;
-        float stiffness_scale = 1.0f; // scales the animation's stiffness: motor strength in ragdoll mode
-        bool hold_root = false;       // ragdoll mode: the root's motors hold it at its animated place (else it falls)
-        bool blend_back = false;      // ragdoll mode: show each joint between simulation and animation by stiffness
+        float stiffness_scale = 1.0f; // scales the animation's stiffness: motor strength in physics mode
         bool look_at = false;         // the head follows a target circling the character (a look-at goal)
     };
 
@@ -53,8 +51,7 @@ private:
     bool loop_ = true;
     Controls controls_;
 
-    anim::Pose pose_;                        // the animator's pose with the stiffness scale (simulated in ragdoll mode)
-    anim::Pose animated_;                    // ragdoll mode: the animated pose the motors pull toward
+    anim::Pose pose_;                        // the animator's pose with the stiffness scale (reacting in physics mode)
     std::vector<math::Mat4> model_matrices_; // per skeleton joint
     std::vector<math::Mat4> joint_matrices_; // per skin joint
     std::vector<LineVertex> lines_;
@@ -63,11 +60,11 @@ private:
     double evaluate_microseconds_ = 0.0;
     float size_ = 1.0f; // height of the model's bounds, for framing and the ground grid
     math::Vec3 center_;
-    // Ragdoll mode: the character falls as a ragdoll in its own small physics world (ground at y = 0).
+    // Physics mode: the character reacts (hits, falls, gets up) in its own small physics world (ground at y = 0).
     std::unique_ptr<anim::PhysicsWorld> world_;
-    std::optional<anim::Ragdoll> ragdoll_;
-    anim::JointIndex ragdoll_root_ = 0; // the joint of the ragdoll's root part
+    std::optional<anim::Reactions> reactions_;
     float meters_per_unit_ = 1.0f;
+    math::Mat4 placed_; // model space -> the scene (where the reactions put the character)
 
     std::optional<anim::GoalId> look_goal_; // models with a head (or neck) joint
     anim::JointIndex look_joint_ = 0;
@@ -106,14 +103,18 @@ public:
     void set_cycle(float cycle) noexcept;
 
     // Advances the animator (paused: no clip time passes, fades continue), applies the stiffness scale, simulates the
-    // ragdoll (in ragdoll mode), and computes model space, skin matrices, skeleton lines and the event log.
+    // reactions (in physics mode), and computes model space, skin matrices, skeleton lines and the event log.
     void update(float seconds);
 
-    // Ragdoll mode: drops the character from its current pose (with a small push) as a powered ragdoll whose motors
-    // pull toward the animation as hard as its (scaled) stiffness says; stop returns to the animation.
-    void start_ragdoll();
-    void stop_ragdoll() noexcept;
-    [[nodiscard]] bool is_ragdoll() const noexcept { return ragdoll_.has_value(); }
+    // Physics mode: the character becomes a powered ragdoll that reacts (anim::Reactions), its motors as strong as
+    // the (scaled) stiffness; stop returns to plain animation. Hits come from the character's side, at its head.
+    void start_physics();
+    void stop_physics() noexcept;
+    [[nodiscard]] bool has_physics() const noexcept { return reactions_.has_value(); }
+    [[nodiscard]] const anim::Reactions* reactions() const noexcept { return reactions_ ? &*reactions_ : nullptr; }
+    void hit(float speed); // changes the body's velocity by about `speed` (m/s): a stagger, or a knock-down
+    void knock_down() noexcept;
+    void get_up() noexcept;
 
     // Drawing data from the last update.
     [[nodiscard]] std::span<const math::Mat4> joint_matrices() const noexcept { return joint_matrices_; }
@@ -131,7 +132,7 @@ private:
     void update_lines();
     void add_look_goal();
     void update_look_goal();
-    void update_ragdoll(float seconds);
+    void update_physics(float seconds);
 };
 
 // Shows `player` from `camera` in `pass`, for a target of the given aspect ratio; the player's drawing data must stay

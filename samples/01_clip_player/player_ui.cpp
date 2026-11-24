@@ -91,23 +91,53 @@ void playback(Player& player, const anim::Clip& clip) {
     ImGui::Text("%.3f / %.3f s", static_cast<double>(player.time()), static_cast<double>(clip.duration()));
 }
 
-void view_section(Player& player) {
+const char* state_name(anim::ReactionState state) {
+    switch (state) {
+    case anim::ReactionState::Animated: return "animated";
+    case anim::ReactionState::Falling: return "falling";
+    case anim::ReactionState::Lying: return "lying";
+    case anim::ReactionState::GettingUp: return "getting up";
+    }
+    return "";
+}
+
+// Physics mode: hits, knock-downs and getting up (anim::Reactions), and the motor strength.
+void physics_section(Player& player) {
     Player::Controls& controls = player.controls();
     ImGui::SeparatorText("Physics");
-    if (!player.is_ragdoll()) {
-        if (ImGui::Button("Ragdoll")) {
-            player.start_ragdoll();
+    bool physics = player.has_physics();
+    if (ImGui::Checkbox("Reactions", &physics)) {
+        if (physics) {
+            player.start_physics();
+        } else {
+            player.stop_physics();
         }
-    } else if (ImGui::Button("Back to animation")) {
-        player.stop_ragdoll();
     }
-    ImGui::SameLine();
-    ImGui::Checkbox("Hold root", &controls.hold_root);
-    ImGui::SameLine();
-    ImGui::Checkbox("Blend back", &controls.blend_back);
+    if (const anim::Reactions* reactions = player.reactions()) {
+        ImGui::SameLine();
+        const bool lying = reactions->state() == anim::ReactionState::Lying;
+        ImGui::TextDisabled("%s%s", state_name(reactions->state()),
+                            lying ? (reactions->facing() == anim::Facing::Up ? " (face up)" : " (face down)") : "");
+        if (ImGui::Button("Hit")) {
+            player.hit(0.3f);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Knock down")) {
+            player.knock_down();
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!lying);
+        if (ImGui::Button("Get up")) {
+            player.get_up();
+        }
+        ImGui::EndDisabled();
+    }
     ImGui::SetNextItemWidth(200.0f);
     ImGui::SliderFloat("Stiffness", &controls.stiffness_scale, 0.0f, 1.0f, "%.2f");
+}
 
+void view_section(Player& player) {
+    Player::Controls& controls = player.controls();
     ImGui::SeparatorText("View");
     ImGui::Checkbox("Mesh", &controls.show_mesh);
     ImGui::SameLine();
@@ -141,6 +171,7 @@ std::optional<std::size_t> build_player_ui(Player& player, std::span<const Model
         ImGui::SliderFloat("Half-life", &controls.halflife, 0.02f, 0.5f, "%.2f s");
     }
 
+    physics_section(player);
     view_section(player);
 
     ImGui::SeparatorText("Events");

@@ -42,7 +42,7 @@ namespace {
 constexpr uint32_t k_frames_in_flight = 2;
 
 // Automated runs orbit, show the second model a third of the way in, turn on the look-at goal halfway, blend the last
-// clip with the first (synced) two thirds of the way in, and drop the character as a ragdoll five sixths of the way.
+// clip with the first (synced) two thirds of the way in, and knock the character down five sixths of the way.
 // Returns the model to switch to, if it is time.
 std::optional<std::size_t> automate(samples::Player& player, samples::OrbitCamera& camera, uint64_t frame,
                                     uint64_t max_frames, std::size_t model_count) {
@@ -54,7 +54,8 @@ std::optional<std::size_t> automate(samples::Player& player, samples::OrbitCamer
         player.controls().look_at = true;
     }
     if (frame == 5 * max_frames / 6) {
-        player.start_ragdoll();
+        player.start_physics();
+        player.knock_down();
     }
     if (frame == max_frames / 3 && model_count > 1) {
         return 1;
@@ -106,7 +107,8 @@ int main(int argc, char** argv) {
         }
         if (options->ragdoll) { // simulate in 60 Hz frames with the clip paused
             player->controls().playing = false;
-            player->start_ragdoll();
+            player->start_physics();
+            player->knock_down();
             for (float t = 0.0f; t < *options->ragdoll; t += 1.0f / 60.0f) {
                 player->update(1.0f / 60.0f);
             }

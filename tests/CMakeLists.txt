@@ -33,9 +33,9 @@ else()
     target_link_libraries(bytee_anim_tests PRIVATE bytee::anim)
 endif()
 
-# Physics tests (Jolt): ragdolls, joint limits and motors.
+# Physics tests (Jolt): ragdolls, joint limits, motors and reactions.
 if(BYTEE_ANIM_BUILD_PHYSICS)
-    target_sources(bytee_anim_tests PRIVATE test_ragdoll.cpp test_ragdoll_motors.cpp)
+    target_sources(bytee_anim_tests PRIVATE test_ragdoll.cpp test_ragdoll_motors.cpp test_reactions.cpp)
     target_link_libraries(bytee_anim_tests PRIVATE bytee::anim_physics)
 endif()
 

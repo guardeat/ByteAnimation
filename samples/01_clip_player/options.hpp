@@ -4,7 +4,7 @@
 //   01_clip_player [model.glb] [--frames N]
 //   01_clip_player [model.glb] --screenshot out.ppm [--time seconds]
 //   --look-at: the head follows a target circling the character (IK)
-//   --ragdoll seconds: the screenshot shows the character that long after dropping it as a ragdoll
+//   --ragdoll seconds: the screenshot shows the character that long after knocking it down (physics mode)
 //   --stiffness s: scales the animation's stiffness (the ragdoll's motor strength), in [0, 1]
 
 #include <cstdint>

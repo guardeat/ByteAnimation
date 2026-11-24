@@ -155,6 +155,7 @@ Result<Ragdoll> PhysicsWorld::create_ragdoll(const Skeleton& skeleton, const Rag
                                 part.parent ? static_cast<int>(*part.parent) : -1);
         impl->part_of_joint[part.joint] = i;
         impl->parts.push_back({.joint = part.joint, .parent = part.parent});
+        impl->mass += part.mass;
 
         const math::Transform world = to_world * impl->model[part.joint];
         JPH::RagdollSettings::Part& body = impl->settings->mParts[i];
