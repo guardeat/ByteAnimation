@@ -1,5 +1,6 @@
 // physics module: reactions (hits with stiffness dips and recovery, knock-downs, lying, getting up).
 
+#include "support/joints.hpp"
 #include "support/skeletons.hpp"
 
 #include <bytee/anim/physics_world.hpp>
@@ -8,20 +9,19 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <concepts>
 #include <optional>
 
 namespace anim = bytee::anim;
 namespace math = bytee::math;
+using bytee::tests::joint;
+using bytee::tests::max_rotation_error;
 using math::Vec3;
 
 namespace {
 
 constexpr float k_frame = 1.0f / 60.0f;
-
-anim::JointIndex joint(const anim::Skeleton& skeleton, const char* name) {
-    return *skeleton.find_joint(name);
-}
 
 // A humanoid held just above the ground (its foot capsules clear it) at `placement`, reacting.
 struct Scene {
@@ -41,7 +41,7 @@ struct Scene {
     template <class Done_>
         requires std::predicate<Done_>
     bool run(float seconds, Done_ done) {
-        for (float t = 0.0f; t < seconds; t += k_frame) {
+        for (int frame = 0, frames = static_cast<int>(std::lround(seconds / k_frame)); frame < frames; ++frame) {
             reactions->drive(animated, k_frame);
             world.step(k_frame);
             if (done()) {
@@ -59,14 +59,6 @@ struct Scene {
         return out;
     }
 };
-
-float max_rotation_error(const anim::Pose& a, const anim::Pose& b) {
-    float worst = 0.0f;
-    for (anim::JointIndex i = 0; i < a.joint_count(); ++i) {
-        worst = std::max(worst, math::angle_between(a.rotations()[i], b.rotations()[i]));
-    }
-    return worst;
-}
 
 } // namespace
 

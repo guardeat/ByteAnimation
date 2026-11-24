@@ -123,7 +123,8 @@ TEST_CASE("Wrong, truncated or damaged data is an error, never a crash") {
 
 TEST_CASE("Files are written and read back") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
-    const std::filesystem::path path = std::filesystem::temp_directory_path() / "bytee_anim_test_skeleton.bsk";
+    // In this build's own directory: presets running at the same time never share the file.
+    const std::filesystem::path path = std::filesystem::path{BYTEE_ANIM_TEST_OUTPUT_DIR} / "test_skeleton.bsk";
     REQUIRE(anim::write_file(path, anim::save(skeleton)).has_value());
     const anim::Result<std::vector<std::byte>> bytes = anim::read_file(path);
     REQUIRE(bytes.has_value());

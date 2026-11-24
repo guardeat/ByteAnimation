@@ -1,6 +1,7 @@
 // gltf.hpp: importing skeletons, skins and clips from the Khronos glTF sample models (downloaded at configure time,
 // see tests/CMakeLists.txt; licenses in docs/architecture.md §13).
 
+#include "support/joints.hpp"
 #include "support/print.hpp"
 
 #include <bytee/anim/archive.hpp>
@@ -16,6 +17,7 @@
 
 namespace anim = bytee::anim;
 namespace math = bytee::math;
+using bytee::tests::joint;
 using math::Quat;
 using math::Vec3;
 
@@ -28,12 +30,6 @@ anim::GltfAsset load(const char* model) {
         FAIL(asset.error().message);
     }
     return *std::move(asset);
-}
-
-anim::JointIndex joint(const anim::Skeleton& skeleton, const char* name) {
-    const std::optional<anim::JointIndex> index = skeleton.find_joint(name);
-    REQUIRE(index.has_value());
-    return *index;
 }
 
 } // namespace

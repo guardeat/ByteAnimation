@@ -1,6 +1,7 @@
 // motion.hpp / program.hpp: building motions, compiling them, and evaluating programs (clips, blends, masks,
 // additive layers, parameters, clip times, shared programs).
 
+#include "support/joints.hpp"
 #include "support/print.hpp"
 #include "support/random.hpp"
 #include "support/skeletons.hpp"
@@ -18,6 +19,7 @@
 
 namespace anim = bytee::anim;
 namespace math = bytee::math;
+using bytee::tests::joint;
 using math::Quat;
 using math::Vec3;
 
@@ -31,10 +33,6 @@ anim::Clip moving_clip(const anim::Skeleton& skeleton, const char* name, float d
         .rotation("spine", {{0.0f, Quat{}}, {1.0f, math::from_axis_angle(math::axis::y, angle)}})
         .stiffness("head", {{0.0f, 1.0f}, {1.0f, stiffness}});
     return *builder.build();
-}
-
-anim::JointIndex joint(const anim::Skeleton& skeleton, const char* name) {
-    return *skeleton.find_joint(name);
 }
 
 anim::Program compile(const anim::MotionBuilder& builder, anim::Motion output) {

@@ -1,5 +1,6 @@
 // goals.hpp: goal constructors, a goal set solved in order, foot placement, and goals on a Character.
 
+#include "support/joints.hpp"
 #include "support/print.hpp"
 #include "support/skeletons.hpp"
 
@@ -12,19 +13,11 @@
 
 namespace anim = bytee::anim;
 namespace math = bytee::math;
+using bytee::tests::joint;
+using bytee::tests::model_of;
 using math::Vec3;
 
 namespace {
-
-anim::JointIndex joint(const anim::Skeleton& skeleton, const char* name) {
-    return *skeleton.find_joint(name);
-}
-
-std::vector<math::Transform> model_of(const anim::Skeleton& skeleton, const anim::Pose& pose) {
-    std::vector<math::Transform> model(skeleton.joint_count());
-    anim::to_model(skeleton, pose, model);
-    return model;
-}
 
 // Ground at `left` height under x > 0 (the left foot), `right` under x < 0, tilted by `slope` (a normal).
 anim::GroundQuery steps(float left, float right, Vec3 slope = math::axis::y) {

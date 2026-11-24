@@ -375,14 +375,18 @@ step so empty object files (from the disabled features) do not warn.
 - Presets `debug`, `release` (LTO), `asan` (ASan + UBSan), `tsan`.
 - Options: `BYTEE_ANIM_ASSERTS`, `BYTEE_ANIM_WARNINGS_AS_ERRORS`, `BYTEE_ANIM_LTO`, `BYTEE_ANIM_BUILD_TESTS`,
   `BYTEE_ANIM_BUILD_BENCHMARKS`, `BYTEE_ANIM_SANITIZE`, `BYTEE_ANIM_BYTEMATH_DIR`.
-- doctest unit tests; death tests for asserts (registered only when the library is built with asserts on).
+- doctest unit tests, one executable per module (`bytee_anim_core_tests`, `bytee_anim_importer_tests`,
+  `bytee_anim_physics_tests`), each linking only its module; one ctest entry per test file (doctest's source-file
+  filter; an entry that selects no test fails). Shared helpers in `tests/support/` (`joint()` fails the test for an
+  unknown name, `model_of`, `max_rotation_error`, test skeletons, random poses). Files a test writes go to the build
+  directory. Death tests for asserts (registered only when the library is built with asserts on).
 - Importer tests use Khronos glTF sample models, downloaded at configure time into the build tree (never committed)
   from `KhronosGroup/glTF-Sample-Assets` at a pinned commit and verified by SHA-256: CesiumMan (CC-BY 4.0, Cesium),
   Fox (CC0 / CC-BY 4.0, PixelMannen / @tomkranis / @AsoboStudio / @scurest), RiggedSimple and RiggedFigure
   (CC-BY 4.0).
 - Option `BYTEE_ANIM_BUILD_IMPORTER` (default on) builds the importer and fetches cgltf (pinned, SHA-256).
 - Option `BYTEE_ANIM_BUILD_PHYSICS` (default on) builds the physics module and fetches Jolt; physics tests
-  (`test_ragdoll.cpp`, `test_ragdoll_motors.cpp`, `test_reactions.cpp`) join the test executable.
+  (`test_ragdoll.cpp`, `test_ragdoll_motors.cpp`, `test_reactions.cpp`) form `bytee_anim_physics_tests`.
 - Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds) builds the samples with ByteRender from
   `BYTEE_ANIM_BYTERENDER_DIR` (default: the sibling `../ByteRender`, added with `add_subdirectory`; needs Vulkan).
   The window and ImGui helpers are ByteRender's own sample helpers (`samples/common`), compiled from its tree;

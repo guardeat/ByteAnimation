@@ -1,6 +1,7 @@
 // physics module: joint limits (hinge knees) and stiffness motors (holding a pose, going limp, the root following its
 // target).
 
+#include "support/joints.hpp"
 #include "support/skeletons.hpp"
 
 #include <bytee/anim/physics_world.hpp>
@@ -8,19 +9,17 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <variant>
 
 namespace anim = bytee::anim;
 namespace math = bytee::math;
+using bytee::tests::joint;
 using math::Vec3;
 
 namespace {
 
 constexpr float k_frame = 1.0f / 60.0f;
-
-anim::JointIndex joint(const anim::Skeleton& skeleton, const char* name) {
-    return *skeleton.find_joint(name);
-}
 
 // A humanoid ragdoll hanging in a world with gravity and no ground, driven toward `target` for `seconds`; returns the
 // simulated pose.
@@ -29,7 +28,7 @@ anim::Pose simulate_driven(const anim::Skeleton& skeleton, const anim::Pose& tar
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
     anim::PhysicsWorld world;
     anim::Ragdoll ragdoll = *world.create_ragdoll(skeleton, desc, placement, anim::Pose{skeleton});
-    for (float t = 0.0f; t < seconds; t += k_frame) {
+    for (int frame = 0, frames = static_cast<int>(std::lround(seconds / k_frame)); frame < frames; ++frame) {
         ragdoll.drive(target, placement);
         world.step(k_frame);
     }

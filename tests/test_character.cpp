@@ -1,5 +1,6 @@
 // character.hpp: play (inertialized), parameters, layers, events (clip events, contacts), root motion, playback rate.
 
+#include "support/joints.hpp"
 #include "support/print.hpp"
 #include "support/skeletons.hpp"
 
@@ -12,14 +13,11 @@
 
 namespace anim = bytee::anim;
 namespace math = bytee::math;
+using bytee::tests::joint;
 using math::Quat;
 using math::Vec3;
 
 namespace {
-
-anim::JointIndex joint(const anim::Skeleton& skeleton, const char* name) {
-    return *skeleton.find_joint(name);
-}
 
 // A 1 s clip: hips walk forward from z = 0 to z = 2 (root motion), the spine turns to `angle`, an event "step" at
 // 0.25 s, and the left foot in contact from 0.1 to 0.4 s.

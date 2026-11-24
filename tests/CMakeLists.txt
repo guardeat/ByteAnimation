@@ -1,42 +1,54 @@
 bytee_anim_fetch_doctest()
 
-add_executable(bytee_anim_tests
-    main.cpp
-    test_archive.cpp
-    test_character.cpp
-    test_clip.cpp
-    test_contacts.cpp
-    test_config.cpp
-    test_config_disabled.cpp
-    test_error.cpp
-    test_goals.cpp
-    test_ik.cpp
-    test_inertializer.cpp
-    test_motion.cpp
-    test_pose.cpp
-    test_skeleton.cpp
-    test_sync.cpp
+# One test executable per module, each linking only what it tests; one ctest entry per test file (doctest's source
+# file filter), so ctest reports and runs them separately.
+function(bytee_anim_add_test_executable name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBRARIES")
+    add_executable(${name} main.cpp ${arg_SOURCES})
+    target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(${name} PRIVATE bytee_anim_doctest ${arg_LIBRARIES})
+    target_compile_definitions(${name} PRIVATE "BYTEE_ANIM_TEST_OUTPUT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}\"")
+    bytee_anim_configure_target(${name})
+    foreach(source IN LISTS arg_SOURCES)
+        get_filename_component(stem "${source}" NAME_WE)
+        add_test(NAME ${name}.${stem} COMMAND ${name} "--source-file=*${source}")
+        # A filter that selects nothing would pass silently.
+        set_tests_properties(${name}.${stem} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+    endforeach()
+endfunction()
+
+bytee_anim_add_test_executable(bytee_anim_core_tests
+    SOURCES
+        test_archive.cpp
+        test_character.cpp
+        test_clip.cpp
+        test_config.cpp
+        test_config_disabled.cpp
+        test_contacts.cpp
+        test_error.cpp
+        test_goals.cpp
+        test_ik.cpp
+        test_inertializer.cpp
+        test_motion.cpp
+        test_pose.cpp
+        test_skeleton.cpp
+        test_sync.cpp
+    LIBRARIES bytee::anim
 )
-target_include_directories(bytee_anim_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(bytee_anim_tests PRIVATE bytee_anim_doctest)
-bytee_anim_configure_target(bytee_anim_tests)
-add_test(NAME bytee_anim_tests COMMAND bytee_anim_tests)
 
 # Importer tests on the Khronos glTF sample models (see bytee_anim_download_test_assets).
 if(BYTEE_ANIM_BUILD_IMPORTER)
     bytee_anim_download_test_assets(assets_dir)
-    target_sources(bytee_anim_tests PRIVATE test_gltf.cpp)
-    # The importer brings bytee::anim; linking both directly would list the core library twice (a linker warning).
-    target_link_libraries(bytee_anim_tests PRIVATE bytee::anim_importer)
-    target_compile_definitions(bytee_anim_tests PRIVATE "BYTEE_ANIM_TEST_ASSETS=\"${assets_dir}\"")
-else()
-    target_link_libraries(bytee_anim_tests PRIVATE bytee::anim)
+    bytee_anim_add_test_executable(bytee_anim_importer_tests SOURCES test_gltf.cpp LIBRARIES bytee::anim_importer)
+    target_compile_definitions(bytee_anim_importer_tests PRIVATE "BYTEE_ANIM_TEST_ASSETS=\"${assets_dir}\"")
 endif()
 
 # Physics tests (Jolt): ragdolls, joint limits, motors and reactions.
 if(BYTEE_ANIM_BUILD_PHYSICS)
-    target_sources(bytee_anim_tests PRIVATE test_ragdoll.cpp test_ragdoll_motors.cpp test_reactions.cpp)
-    target_link_libraries(bytee_anim_tests PRIVATE bytee::anim_physics)
+    bytee_anim_add_test_executable(bytee_anim_physics_tests
+        SOURCES test_ragdoll.cpp test_ragdoll_motors.cpp test_reactions.cpp
+        LIBRARIES bytee::anim_physics
+    )
 endif()
 
 # Death tests: the program must abort with the expected report.
