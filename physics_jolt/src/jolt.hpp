@@ -1,7 +1,7 @@
 #pragma once
 
-// Private: Jolt Physics includes, the world's collision layers, and conversions between ByteMath and Jolt types.
-// Nothing outside physics/src includes this header.
+// Private: Jolt Physics includes, JoltWorld's collision layers, and conversions between ByteMath and Jolt types.
+// Nothing outside physics_jolt/src includes this header.
 
 #include <bytee/math/quat.hpp>
 #include <bytee/math/vec.hpp>
@@ -13,6 +13,14 @@
 #include <Jolt/Core/JobSystemSingleThreaded.h>
 #include <Jolt/Core/TempAllocator.h>
 // clang-format on
+
+// World positions (RVec3) are passed to Jolt as single-precision Vec3 (to_jolt below, Vec3(root) when reading a pose),
+// which is only the same type when Jolt is built without double precision. A game whose Jolt uses double precision
+// would need positions converted (and verified) first; until then such a build is refused here.
+#ifdef JPH_DOUBLE_PRECISION
+    #error "bytee::anim_physics_jolt does not support Jolt built with JPH_DOUBLE_PRECISION"
+#endif
+
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
 #include <Jolt/Physics/Collision/ObjectLayer.h>

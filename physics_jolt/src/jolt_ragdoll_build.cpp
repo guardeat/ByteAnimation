@@ -107,8 +107,7 @@ JPH::Ref<JPH::RagdollSettings> settings_for(const RagdollBuild& build, JPH::Obje
 
 } // namespace
 
-Result<JoltRagdoll> build_jolt_ragdoll(JPH::PhysicsSystem& system, JPH::ObjectLayer layer,
-                                       JPH::CollisionGroup::GroupID group, const RagdollBuild& build) {
+Result<JoltRagdoll> build_jolt_ragdoll(JPH::PhysicsSystem& system, JPH::ObjectLayer layer, const RagdollBuild& build) {
     if (build.bodies.empty() || build.bodies.front().parent) {
         return make_error(ErrorCode::InvalidArgument, "ragdoll build: body 0 must be the root");
     }
@@ -122,11 +121,15 @@ Result<JoltRagdoll> build_jolt_ragdoll(JPH::PhysicsSystem& system, JPH::ObjectLa
                        .motors = {},
                        .springs = build.motors,
                        .matrices = std::vector<JPH::Mat44>(build.bodies.size())};
-    result.ragdoll = result.settings->CreateRagdoll(group, 0, &system);
+    result.ragdoll = result.settings->CreateRagdoll(0, 0, &system);
     if (result.ragdoll == nullptr) {
         return make_error(ErrorCode::CapacityExceeded, "ragdoll: the world has no room for {} more bodies",
                           build.bodies.size());
     }
+    // Jolt filters a ragdoll's parent / child pairs by its collision group, whose id must be unique in the system.
+    // The root body's id is: unique among the system's live bodies, so ragdolls of any number of backends sharing a
+    // system (a game's) never collide in filtering, and no counter has to be shared between them.
+    result.ragdoll->SetGroupID(result.ragdoll->GetBodyID(0).GetIndexAndSequenceNumber());
     result.ragdoll->AddToPhysicsSystem(JPH::EActivation::Activate);
     // The motor of every body: the anchor for the root, otherwise the constraint Jolt made from its limits.
     result.motors.reserve(build.bodies.size());

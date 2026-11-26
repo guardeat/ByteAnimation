@@ -74,6 +74,15 @@ if(BYTEE_ANIM_BUILD_PHYSICS_JOLT)
     )
 endif()
 
+# JoltBackend in a game's own Jolt system: the test plays the game (it initializes Jolt, owns and steps the system), so
+# it links Jolt itself — privately, to this test only; the library still never exposes it.
+if(BYTEE_ANIM_BUILD_PHYSICS_JOLT)
+    bytee_anim_add_test_executable(bytee_anim_physics_jolt_backend_tests
+        SOURCES test_jolt_backend.cpp
+        LIBRARIES bytee::anim_physics_jolt Jolt
+    )
+endif()
+
 # Allocation tests: frames allocate nothing. Their executables replace the global operator new with a counting one
 # (allocation/counting_allocator.cpp, not a test file: added outside the per-file ctest entries), so the replacement
 # never affects the other tests.

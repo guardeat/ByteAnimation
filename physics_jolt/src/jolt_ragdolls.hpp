@@ -42,8 +42,7 @@ struct JoltRagdoll {
 class JoltRagdolls {
 private:
     JPH::PhysicsSystem* system_;
-    JPH::ObjectLayer layer_;                      // the layer of every ragdoll body
-    JPH::CollisionGroup::GroupID next_group_ = 0; // each ragdoll filters its own parent / child pairs
+    JPH::ObjectLayer layer_; // the layer of every ragdoll body
     std::vector<std::optional<JoltRagdoll>> slots_;
 
 public:
@@ -67,8 +66,9 @@ private:
     void remove(JoltRagdoll& ragdoll) noexcept;
 };
 
-// Builds a ragdoll's Jolt objects (in jolt_ragdoll_build.cpp); null ragdoll when the system has no room.
+// Builds a ragdoll's Jolt objects and adds them to `system` (in jolt_ragdoll_build.cpp); CapacityExceeded when the
+// system has no room.
 [[nodiscard]] Result<JoltRagdoll> build_jolt_ragdoll(JPH::PhysicsSystem& system, JPH::ObjectLayer layer,
-                                                     JPH::CollisionGroup::GroupID group, const RagdollBuild& build);
+                                                     const RagdollBuild& build);
 
 } // namespace bytee::anim::detail

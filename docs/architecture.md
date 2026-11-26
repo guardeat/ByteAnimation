@@ -348,8 +348,34 @@ Two layers — a translation layer between animation and physics engines:
   ragdolls live in `detail::JoltRagdolls` (one per Jolt system: a slot list of Jolt ragdolls with their motors;
   building them from `RagdollBuild`s). A world outlives its characters.
 - **Jolt's process-wide registry** (allocator hooks, type factory) is the module's single exception to "no global
-  state": a reference-counted lease (`detail::JoltRuntime`) held by every `JoltWorld`; users never see it. Jolt's
+  state": a reference-counted lease (`detail::JoltRuntime`) held by every `JoltWorld` (never by a `JoltBackend`);
+  users never see it. Jolt's
   trace messages go to stderr, so the zero-noise checks catch them.
+- **`JoltBackend{system, {object_layer}}`** (`jolt_backend.hpp`, R4e): characters in a Jolt `PhysicsSystem` the
+  **game** owns, so they live in the game's existing world. The game owns everything Jolt: initialization and shutdown
+  (`RegisterDefaultAllocator`, `Factory::sInstance`, `RegisterTypes`, the trace hook), the system and its broad-phase
+  / object layers and filters, its scenery, and stepping (`PhysicsSystem::Update`, between characters' `update` and
+  `read_pose`). The backend takes **no `JoltRuntime` lease** and never touches Jolt's allocator, factory or trace; so
+  a game that initializes Jolt itself must not also use a `JoltWorld` in the same process (its lease would initialize
+  and release Jolt's registry under the game). Ragdoll bodies are dynamic bodies on the given `object_layer` (the
+  game's layer for moving bodies; the game's filters decide what they hit); the desc holds it as `std::uint32_t`
+  because Jolt's `ObjectLayer` is 16 or 32 bits (`JPH_OBJECT_LAYER_BITS`): a value that does not fit, or Jolt's
+  invalid layer, asserts. The public header forward-declares `JPH::PhysicsSystem` instead of including Jolt — valid
+  because Jolt v5.6.0's namespace is the fixed `JPH` (no option renames it); the game's Jolt must be the same build
+  as ours (`bytee_anim_fetch_jolt` reuses an existing `Jolt` target). Non-copyable, non-movable (characters refer to
+  it); destroying it removes the ragdolls still there (bodies and root anchors) from the system. **Threading**: every
+  call (create, drive, read, teleport, impulses, destroy) happens outside the game's `PhysicsSystem::Update`, one
+  thread at a time.
+- **Ragdolls in a shared system.** `detail::JoltRagdolls` works with any system and layer: it is given both, adds the
+  root anchors (a six-axis constraint to `Body::sFixedToWorld`) to that system and removes them with the ragdoll.
+  Each ragdoll's collision group id (which filters its parent / child pairs and must be unique in the system) is its
+  root body's id, unique among live bodies, so any number of backends can share one system without a shared counter.
+  A game whose own bodies use a `GroupFilterTable` with group ids of its own could clash with these ids; groups of
+  other kinds are unaffected.
+- **Single precision only.** Positions cross into Jolt as `Vec3` where Jolt takes `RVec3` (body and constraint
+  positions in `jolt_ragdoll_build.cpp`, `RVec3::sZero()` in `teleport`, `Vec3(root)` when reading a pose in
+  `jolt_ragdolls.cpp`); that is the same type only without `JPH_DOUBLE_PRECISION`, so `jolt.hpp` refuses a double
+  precision Jolt at compile time. Supporting one needs those conversions done in `RVec3` and verified.
 - **`make_ragdoll_desc(skeleton, {meters_per_unit, total_mass, min_bone_fraction, radius_fraction, swing_limit,
   twist_limit})`** → `RagdollDesc` (plain data, editable): the pelvis is the first joint with two or more children
   (root and armature nodes above it get no body); below it every bone of at least the minimum length becomes a capsule

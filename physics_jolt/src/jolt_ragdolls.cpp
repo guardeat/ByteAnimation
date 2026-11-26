@@ -59,7 +59,7 @@ JoltRagdolls::~JoltRagdolls() {
 }
 
 Result<RagdollHandle> JoltRagdolls::create(const RagdollBuild& build) {
-    Result<JoltRagdoll> ragdoll = build_jolt_ragdoll(*system_, layer_, next_group_++, build);
+    Result<JoltRagdoll> ragdoll = build_jolt_ragdoll(*system_, layer_, build);
     if (!ragdoll) {
         return std::unexpected{std::move(ragdoll).error()};
     }
