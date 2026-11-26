@@ -119,7 +119,8 @@ bool PhysicalCharacter::get_up() noexcept {
                                    ragdoll_.meters_per_unit(), ragdoll_.forward());
     placement_ = landed.placement;
     facing_ = landed.facing;
-    ragdoll_.read_pose(lying_, placement_); // the lying pose as seen from where the character gets up
+    ragdoll_.read_pose(lying_, placement_);      // the lying pose as seen from where the character gets up
+    std::ranges::fill(lying_.stiffness(), 0.0f); // lying is limp, also when no Lying frame has relaxed it yet
     state_ = ReactionState::GettingUp;
     state_time_ = 0.0f;
     return true;
@@ -154,7 +155,7 @@ void PhysicalCharacter::update(const Pose& animated, float seconds) noexcept {
     case ReactionState::GettingUp: {
         const float progress =
             options_.get_up_time > 0.0f ? math::smoothstep(0.0f, options_.get_up_time, state_time_) : 1.0f;
-        blend_poses(lying_, animated, progress, {}, target_); // stiffness rises from muscle tone to the animation's
+        blend_poses(lying_, animated, progress, {}, target_); // stiffness rises from limp to the animation's
         ragdoll_.set_pose(target_, placement_);
         if (progress >= 1.0f) {
             state_ = ReactionState::Animated;

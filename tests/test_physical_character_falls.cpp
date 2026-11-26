@@ -159,13 +159,17 @@ TEST_CASE("Getting up teleports the body along a smoothstep blend from the lying
     Scene scene{{.settle_time = k_settle_time, .get_up_delay = std::nullopt, .get_up_time = 0.5f}}; // 4 frames
     std::ranges::fill(scene.animated.stiffness(), k_animated_stiffness);
     scene.lie(on_back(), k_settle_time);
+    SUBCASE("straight after settling") {} // the last frame was a falling one (stiffness capped, not limp)
+    SUBCASE("after a lying frame") {
+        scene.run_frames(1);
+    }
     const math::Transform lying_root = scene.ragdoll().world[0];
     REQUIRE(scene.character->get_up());
     const math::Transform placement = scene.character->placement();
     const math::Transform from = math::inverse(placement) * lying_root; // the root joint's local = model transform
     const math::Transform to = scene.animated.local(0);
 
-    // smoothstep(0, 0.5, t) at t = 1/8, 2/8, 3/8, 4/8; the root's stiffness rises from 0 (released) to the animation's.
+    // smoothstep(0, 0.5, t) at t = 1/8, 2/8, 3/8, 4/8; every body's stiffness rises from limp to the animation's.
     constexpr std::array k_progress{0.15625f, 0.5f, 0.84375f, 1.0f};
     for (std::size_t frame = 0; frame < k_progress.size(); ++frame) {
         CAPTURE(frame);
@@ -173,7 +177,9 @@ TEST_CASE("Getting up teleports the body along a smoothstep blend from the lying
         REQUIRE(scene.ragdoll().teleports.size() == frame + 1);
         const math::Transform expected = placement * math::lerp(from, to, k_progress[frame]);
         CHECK(math::approx_equal(scene.ragdoll().teleports.back()[0], expected, k_transform_tolerance));
-        CHECK(scene.drive()[0].stiffness == k_animated_stiffness * k_progress[frame]);
+        CHECK(std::ranges::all_of(scene.drive(), [&](const anim::BodyDrive& body) {
+            return body.stiffness == k_animated_stiffness * k_progress[frame];
+        }));
         CHECK(scene.character->state() == (frame + 1 < k_progress.size() ? State::GettingUp : State::Animated));
     }
     const auto model = model_of(scene.skeleton, scene.animated);

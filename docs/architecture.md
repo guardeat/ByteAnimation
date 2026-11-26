@@ -432,7 +432,7 @@ Two layers — a translation layer between animation and physics engines:
     motor relaxes (so the bodies can sleep) and `facing()` (`Facing::Up` / `Down`, from the root's forward) tells
     which get-up clip to play.
   - **GettingUp** — `get_up()` (or `get_up_delay` seconds after lying down) moves the placement under the body (its
-    horizontal position and heading, the height kept) and blends from the lying pose to the animation over
+    horizontal position and heading, the height kept) and blends from the lying pose (limp) to the animation over
     `get_up_time` (smoothstep); the ragdoll follows the blended pose. Then Animated again.
   - `placement()` is where the character is (the user draws it there); `set_placement()` moves it while Animated.
   No allocation per frame; hits cost O(joints × depth).
