@@ -16,6 +16,7 @@ namespace bytee::samples {
 
 namespace {
 
+constexpr float k_radius = 0.3f;              // meters: the thrower's footprint against walls
 constexpr float k_turn_rate = 7.0f;           // radians per second the legs turn
 constexpr float k_backward_angle = 1.9f;      // radians between movement and aim beyond which the legs walk backward
 constexpr float k_max_twist = 1.2f;           // radians the torso turns from the legs before the feet follow
@@ -108,11 +109,11 @@ Thrower::Thrower(const Species& species, math::Vec3 position)
 }
 
 std::optional<BallThrow> Thrower::update(float seconds, const ThrowerInput& input, float camera_yaw, math::Vec3 aim,
-                                         const ThrowerOptions& options) {
+                                         const ThrowerOptions& options, const Playground& level) {
     aim_ = aim;
     std::optional<BallThrow> thrown;
     if (body_->is_up()) {
-        move(seconds, input, camera_yaw);
+        move(seconds, input, camera_yaw, level);
         aim_upper_body(options);
         thrown = throw_arm(seconds, input);
     } else { // knocked down: the physics owns the body; pick up where it lands
@@ -136,13 +137,17 @@ std::optional<BallThrow> Thrower::update(float seconds, const ThrowerInput& inpu
 
 // The legs: face the movement (or walk backward away from the aim); standing still, turn only once the torso cannot
 // twist further. The walk clip plays at the pace of the movement.
-void Thrower::move(float seconds, const ThrowerInput& input, float camera_yaw) {
+void Thrower::move(float seconds, const ThrowerInput& input, float camera_yaw, const Playground& level) {
     const math::Vec3 forward{std::sin(camera_yaw), 0.0f, std::cos(camera_yaw)};
     const math::Vec3 right = math::cross(forward, math::axis::y);
     const math::Vec2 move = math::length(input.move) > 1.0f ? math::normalize(input.move) : input.move;
     const math::Vec3 wanted_velocity = (right * move.x + forward * move.y) * (input.run ? k_run_speed : k_walk_speed);
     velocity_ = math::lerp(velocity_, wanted_velocity, 1.0f - std::exp(-10.0f * seconds));
-    position_ += velocity_ * seconds;
+    const math::Vec3 moved = level.keep_clear(position_ + velocity_ * seconds, k_radius);
+    if (seconds > 0.0f) {
+        velocity_ = (moved - position_) / seconds; // what a wall took away is gone: the legs follow the slide
+    }
+    position_ = moved;
 
     const float aim_heading = std::atan2(aim_.x, aim_.z);
     const float speed = math::length(velocity_);

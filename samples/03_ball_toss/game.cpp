@@ -23,7 +23,7 @@ constexpr math::Vec4 k_thrower_color{0.35f, 0.45f, 0.30f, 1.0f};
 constexpr math::Vec4 k_fox_color{0.85f, 0.42f, 0.12f, 1.0f};
 constexpr math::Vec4 k_light_ball_color{0.9f, 0.15f, 0.1f, 1.0f};
 constexpr math::Vec4 k_heavy_ball_color{0.25f, 0.2f, 0.35f, 1.0f};
-constexpr math::Vec4 k_crate_color{0.55f, 0.4f, 0.25f, 1.0f};
+constexpr math::Vec4 k_block_color{0.55f, 0.4f, 0.25f, 1.0f};
 constexpr math::Vec4 k_arc_color{1.0f, 0.9f, 0.3f, 0.8f};
 
 anim::Result<MeshId> upload(ScenePass& scene, const MeshData& mesh, std::string_view what) {
@@ -50,13 +50,13 @@ anim::Result<std::unique_ptr<Game>> Game::create(const std::filesystem::path& as
     if (!light_ball || !heavy_ball) {
         return std::unexpected{!light_ball ? std::move(light_ball).error() : std::move(heavy_ball).error()};
     }
-    Meshes meshes{.light_ball = *light_ball, .heavy_ball = *heavy_ball, .crates = {}};
-    for (const Crate& crate : playground->crates()) {
-        anim::Result<MeshId> mesh = upload(scene, make_box(crate.half_extents), "a crate");
+    Meshes meshes{.light_ball = *light_ball, .heavy_ball = *heavy_ball, .blocks = {}};
+    for (const Block& block : playground->blocks()) {
+        anim::Result<MeshId> mesh = upload(scene, make_box(block.half_extents), "a block");
         if (!mesh) {
             return std::unexpected{std::move(mesh).error()};
         }
-        meshes.crates.push_back(*mesh);
+        meshes.blocks.push_back(*mesh);
     }
     auto game = std::make_unique<Game>(std::move(playground), *std::move(thrower), *std::move(fox), std::move(meshes));
     game->thrower_ = Thrower::create(game->thrower_species_, game->playground_->backend(), {});
@@ -91,12 +91,12 @@ void Game::update(const GameInput& input, float seconds) {
     const Clock::time_point start = Clock::now();
     camera_.update(input.turn, thrower_->position());
     if (const std::optional<BallThrow> thrown =
-            thrower_->update(seconds, input.thrower, camera_.yaw, camera_.direction, options_)) {
+            thrower_->update(seconds, input.thrower, camera_.yaw, camera_.direction, options_, *playground_)) {
         playground_->throw_ball(thrown->kind, thrown->position, thrown->velocity);
         ++stats_.throws;
     }
     for (const std::unique_ptr<Fox>& fox : foxes_) {
-        fox->update(seconds, random_);
+        fox->update(seconds, *playground_, random_);
     }
     const Clock::time_point stepping = Clock::now();
     playground_->step(seconds);
@@ -161,10 +161,10 @@ void Game::submit(ScenePass& scene, float aspect) {
         scene.draw(heavy ? meshes_.heavy_ball : meshes_.light_ball, {&ball.transform, 1},
                    heavy ? k_heavy_ball_color : k_light_ball_color);
     }
-    const std::span<const Crate> crates = playground_->crates();
-    for (std::size_t i = 0; i < crates.size(); ++i) {
-        const math::Mat4 transform = math::to_mat4({.translation = crates[i].center});
-        scene.draw(meshes_.crates[i], {&transform, 1}, k_crate_color);
+    const std::span<const Block> blocks = playground_->blocks();
+    for (std::size_t i = 0; i < blocks.size(); ++i) {
+        const math::Mat4 transform = math::to_mat4({.translation = blocks[i].center});
+        scene.draw(meshes_.blocks[i], {&transform, 1}, k_block_color);
     }
     lines_.clear();
     if (thrower_->charge() > 0.0f) {

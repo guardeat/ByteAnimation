@@ -87,8 +87,10 @@ public:
     Thrower& operator=(const Thrower&) = delete;
 
     // Before the physics step: moves, animates and drives the body. Returns a ball to throw, if one leaves the hand.
+    // `level` keeps the thrower out of walls.
     [[nodiscard]] std::optional<BallThrow> update(float seconds, const ThrowerInput& input, float camera_yaw,
-                                                  math::Vec3 aim, const ThrowerOptions& options);
+                                                  math::Vec3 aim, const ThrowerOptions& options,
+                                                  const Playground& level);
     void finish() { body_->finish(); } // after the step
 
     [[nodiscard]] PhysicalBody& body() noexcept { return *body_; }
@@ -99,7 +101,7 @@ public:
     [[nodiscard]] BallThrow aimed_throw(BallKind kind) const noexcept;
 
 private:
-    void move(float seconds, const ThrowerInput& input, float camera_yaw);
+    void move(float seconds, const ThrowerInput& input, float camera_yaw, const Playground& level);
     void aim_upper_body(const ThrowerOptions& options);
     [[nodiscard]] std::optional<BallThrow> throw_arm(float seconds, const ThrowerInput& input);
     [[nodiscard]] math::Transform placement() const noexcept;

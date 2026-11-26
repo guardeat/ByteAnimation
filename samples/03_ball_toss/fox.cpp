@@ -14,6 +14,7 @@ namespace {
 constexpr float k_walk_speed = 0.9f; // m/s, with the Walk clip at its own pace
 constexpr float k_run_speed = 4.0f;  // m/s, with the Run clip at its own pace
 constexpr float k_turn_rate = 3.0f;  // radians per second
+constexpr float k_radius = 0.25f;    // meters: the fox's footprint against walls
 constexpr float k_field_radius = 11.0f;
 constexpr float k_flee_time = 2.5f; // seconds
 
@@ -42,7 +43,7 @@ Fox::Fox(const Species& species, math::Vec3 position, float heading)
     animator_.update(0.0f);
 }
 
-void Fox::update(float seconds, std::mt19937& random) {
+void Fox::update(float seconds, const Playground& level, std::mt19937& random) {
     if (!body_->is_up()) { // falling, lying or getting up: the physics owns the body
         position_ = body_->position();
         heading_ = body_->heading();
@@ -57,13 +58,12 @@ void Fox::update(float seconds, std::mt19937& random) {
             }
             break;
         case FoxMood::Wandering:
-            walk(seconds, k_walk_speed);
-            if (math::distance(goal_, position_) < 0.5f) {
+            if (!walk(seconds, k_walk_speed, level) || math::distance(goal_, position_) < 0.5f) {
                 set_mood(FoxMood::Looking, uniform(random, 1.5f, 4.0f));
             }
             break;
         case FoxMood::Fleeing:
-            walk(seconds, k_run_speed);
+            walk(seconds, k_run_speed, level);
             if (mood_time_ <= 0.0f) {
                 set_mood(FoxMood::Looking, uniform(random, 0.5f, 1.5f));
             }
@@ -94,15 +94,19 @@ void Fox::set_mood(FoxMood mood, float seconds) {
     }
 }
 
-// Toward the goal when wandering, away from it when fleeing; back into the field when outside it.
-void Fox::walk(float seconds, float speed) {
+// Toward the goal when wandering, away from it when fleeing; back into the field when outside it. Walls stop it.
+bool Fox::walk(float seconds, float speed, const Playground& level) {
     math::Vec3 to = mood_ == FoxMood::Fleeing ? position_ - goal_ : goal_ - position_;
     if (math::length(position_) > k_field_radius) {
         to = -position_;
     }
     const float turn = math::wrap_angle(std::atan2(to.x, to.z) - heading_);
     heading_ = math::wrap_angle(heading_ + std::clamp(turn, -k_turn_rate * seconds, k_turn_rate * seconds));
-    position_ += math::Vec3{std::sin(heading_), 0.0f, std::cos(heading_)} * (speed * seconds);
+    const math::Vec3 wanted = position_ + math::Vec3{std::sin(heading_), 0.0f, std::cos(heading_)} * (speed * seconds);
+    const math::Vec3 moved = level.keep_clear(wanted, k_radius);
+    const bool progressed = math::distance(moved, position_) >= 0.5f * speed * seconds;
+    position_ = moved;
+    return progressed;
 }
 
 } // namespace bytee::samples

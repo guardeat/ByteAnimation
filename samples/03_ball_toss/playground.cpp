@@ -15,6 +15,7 @@
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <deque>
@@ -36,11 +37,24 @@ constexpr float k_light_mass = 0.45f;       // kg: a football
 constexpr float k_heavy_mass = 5.0f;        // kg: a medicine ball
 constexpr float k_min_closing_speed = 0.8f; // m/s: slower touches (a ball resting against a leg) are no impact
 
-constexpr std::array k_crates{Crate{.center = {3.0f, 0.4f, 6.0f}, .half_extents = {0.4f, 0.4f, 0.4f}},
-                              Crate{.center = {3.9f, 0.4f, 6.2f}, .half_extents = {0.4f, 0.4f, 0.4f}},
-                              Crate{.center = {3.4f, 1.2f, 6.1f}, .half_extents = {0.4f, 0.4f, 0.4f}},
-                              Crate{.center = {-4.0f, 0.25f, 4.0f}, .half_extents = {2.0f, 0.25f, 0.5f}},
-                              Crate{.center = {-1.5f, 0.6f, 10.0f}, .half_extents = {0.3f, 0.6f, 2.5f}}};
+// The level: a walled pen around the field, walls inside it (one with an opening, a corridor), a pillar, a stack of
+// crates and a low bench.
+constexpr float k_wall_height = 0.6f; // half heights below
+constexpr std::array k_blocks{
+    Block{.center = {0.0f, k_wall_height, 13.0f}, .half_extents = {13.25f, k_wall_height, 0.25f}},
+    Block{.center = {0.0f, k_wall_height, -13.0f}, .half_extents = {13.25f, k_wall_height, 0.25f}},
+    Block{.center = {13.0f, k_wall_height, 0.0f}, .half_extents = {0.25f, k_wall_height, 13.25f}},
+    Block{.center = {-13.0f, k_wall_height, 0.0f}, .half_extents = {0.25f, k_wall_height, 13.25f}},
+    Block{.center = {-7.5f, k_wall_height, -4.0f}, .half_extents = {3.5f, k_wall_height, 0.2f}}, // an opening between
+    Block{.center = {-0.5f, k_wall_height, -4.0f}, .half_extents = {2.0f, k_wall_height, 0.2f}}, // these two
+    Block{.center = {6.0f, k_wall_height, -6.5f}, .half_extents = {0.2f, k_wall_height, 3.0f}},  // a corridor
+    Block{.center = {8.0f, k_wall_height, -6.5f}, .half_extents = {0.2f, k_wall_height, 3.0f}},
+    Block{.center = {-6.0f, 1.2f, 7.0f}, .half_extents = {0.4f, 1.2f, 0.4f}}, // a pillar
+    Block{.center = {3.0f, 0.4f, 6.0f}, .half_extents = {0.4f, 0.4f, 0.4f}},  // crates
+    Block{.center = {3.9f, 0.4f, 6.2f}, .half_extents = {0.4f, 0.4f, 0.4f}},
+    Block{.center = {3.4f, 1.2f, 6.1f}, .half_extents = {0.4f, 0.4f, 0.4f}},
+    Block{.center = {-4.0f, 0.25f, 3.0f}, .half_extents = {2.0f, 0.25f, 0.5f}}, // a low bench
+};
 
 JPH::Vec3 to_jolt(math::Vec3 v) {
     return {v.x, v.y, v.z};
@@ -128,8 +142,8 @@ struct Playground::Impl final : JPH::ContactListener {
         system.Init(2048, 0, 8192, 8192, broad_phase_layers, object_vs_broad_phase, object_pairs);
         system.SetContactListener(this);
         add_scenery({0.0f, -1.0f, 0.0f}, {60.0f, 1.0f, 60.0f});
-        for (const Crate& crate : k_crates) {
-            add_scenery(crate.center, crate.half_extents);
+        for (const Block& block : k_blocks) {
+            add_scenery(block.center, block.half_extents);
         }
         backend.emplace(system, anim::JoltBackendDesc{.object_layer = layers::k_characters});
     }
@@ -228,8 +242,43 @@ std::span<const BallImpact> Playground::impacts() const noexcept {
     return impl_->impacts;
 }
 
-std::span<const Crate> Playground::crates() const noexcept {
-    return k_crates;
+std::span<const Block> Playground::blocks() const noexcept {
+    return k_blocks;
+}
+
+// Pushes the circle out of every block it overlaps (seen from above), which removes only the part of the move that
+// went into the block: the rest slides along its side. Two passes settle corners where blocks meet.
+math::Vec3 Playground::keep_clear(math::Vec3 position, float radius) const noexcept {
+    for (int pass = 0; pass < 2; ++pass) {
+        for (const Block& block : k_blocks) {
+            const math::Vec2 low{block.center.x - block.half_extents.x, block.center.z - block.half_extents.z};
+            const math::Vec2 high{block.center.x + block.half_extents.x, block.center.z + block.half_extents.z};
+            const math::Vec2 point{position.x, position.z};
+            const math::Vec2 nearest{std::clamp(point.x, low.x, high.x), std::clamp(point.y, low.y, high.y)};
+            const math::Vec2 away = point - nearest;
+            const float distance = math::length(away);
+            if (distance >= radius) {
+                continue;
+            }
+            math::Vec2 push;
+            if (distance > 1e-5f) {
+                push = away * ((radius - distance) / distance);
+            } else { // the center is inside: leave through the nearest side
+                const float left = point.x - low.x + radius;
+                const float right = high.x - point.x + radius;
+                const float back = point.y - low.y + radius;
+                const float front = high.y - point.y + radius;
+                const float least = std::min({left, right, back, front});
+                push = least == left    ? math::Vec2{-left, 0.0f}
+                       : least == right ? math::Vec2{right, 0.0f}
+                       : least == back  ? math::Vec2{0.0f, -back}
+                                        : math::Vec2{0.0f, front};
+            }
+            position.x += push.x;
+            position.z += push.y;
+        }
+    }
+    return position;
 }
 
 void Playground::balls(std::vector<BallView>& out) const {

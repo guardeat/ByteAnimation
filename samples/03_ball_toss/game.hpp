@@ -43,7 +43,7 @@ private:
     struct Meshes {
         MeshId light_ball;
         MeshId heavy_ball;
-        std::vector<MeshId> crates; // one per Playground::crates()
+        std::vector<MeshId> blocks; // one per Playground::blocks()
     };
 
     std::unique_ptr<Playground> playground_; // first: every character's body lives in it

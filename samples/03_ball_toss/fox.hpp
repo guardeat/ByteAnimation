@@ -4,6 +4,7 @@
 // makes it stagger (or, hard enough, fall, lie and get up), and walking into a resting ball trips it a little.
 
 #include "physical_body.hpp"
+#include "playground.hpp"
 
 #include <bytee/anim/character.hpp>
 #include <bytee/math/vec.hpp>
@@ -37,8 +38,8 @@ public:
     Fox(const Fox&) = delete;
     Fox& operator=(const Fox&) = delete;
 
-    void update(float seconds, std::mt19937& random); // before the physics step
-    void finish() { body_->finish(); }                // after it
+    void update(float seconds, const Playground& level, std::mt19937& random); // before the physics step
+    void finish() { body_->finish(); }                                         // after it
     // A hit at `joint`: the body reacts (the library), the fox runs from where it came from.
     void hit(anim::JointIndex joint, math::Vec3 impulse);
 
@@ -47,7 +48,8 @@ public:
 
 private:
     void set_mood(FoxMood mood, float seconds);
-    void walk(float seconds, float speed);
+    // Returns whether the fox got most of the way (false: a wall is in the way).
+    bool walk(float seconds, float speed, const Playground& level);
 };
 
 } // namespace bytee::samples

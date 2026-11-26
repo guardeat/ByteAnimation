@@ -29,8 +29,8 @@ struct BallView {
     BallKind kind = BallKind::Light;
 };
 
-// A static crate: balls bounce off it, characters fall over it.
-struct Crate {
+// A static box of the level (a wall, a crate): balls bounce off it, characters walk around it and fall over it.
+struct Block {
     math::Vec3 center; // world, meters
     math::Vec3 half_extents;
 };
@@ -45,7 +45,8 @@ private:
     std::unique_ptr<Impl> impl_;
 
 public:
-    // Initializes Jolt (one playground per process), builds the system, the ground (top at y = 0) and the crates.
+    // Initializes Jolt (one playground per process), builds the system, the ground (top at y = 0) and the level's
+    // blocks.
     Playground();
     ~Playground();
     Playground(const Playground&) = delete;
@@ -59,7 +60,12 @@ public:
     void step(float seconds);
 
     [[nodiscard]] std::span<const BallImpact> impacts() const noexcept; // from the last step
-    [[nodiscard]] std::span<const Crate> crates() const noexcept;
+    [[nodiscard]] std::span<const Block> blocks() const noexcept;
+    // Where a character, a circle of `radius` on the ground, ends up at `position`: pushed out of any block it
+    // overlaps, so a move into a wall slides along it. The simplest character controller: the library animates
+    // bodies; where a character may go is the game's. (Moves are a few centimeters per frame, thinner than any
+    // block, so nothing tunnels through.)
+    [[nodiscard]] math::Vec3 keep_clear(math::Vec3 position, float radius) const noexcept;
     void balls(std::vector<BallView>& out) const;
     [[nodiscard]] std::size_t ball_count() const noexcept;
 };
