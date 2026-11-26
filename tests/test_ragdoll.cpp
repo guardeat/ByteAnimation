@@ -51,6 +51,12 @@ TEST_CASE("A ragdoll desc puts a capsule on every long bone, from the pelvis dow
     // A plain chain has no pelvis.
     const anim::Skeleton chain = bytee::tests::chain(4, {.translation = {0, 1, 0}});
     CHECK(anim::make_ragdoll_desc(chain).error().message == "ragdoll: the skeleton has no branching joint (no pelvis)");
+    CHECK(anim::make_ragdoll_desc(chain).error().code == anim::ErrorCode::InvalidData);
+    // Every bone shorter than the minimum: no body at all.
+    const anim::Result<anim::RagdollDesc> tiny = anim::make_ragdoll_desc(skeleton, {.min_bone_fraction = 2.0f});
+    REQUIRE_FALSE(tiny.has_value());
+    CHECK(tiny.error().code == anim::ErrorCode::InvalidData);
+    CHECK(tiny.error().message == "ragdoll: no bone is long enough for a body");
 }
 
 TEST_CASE("A ragdoll starts at the given pose and reads it back unchanged") {

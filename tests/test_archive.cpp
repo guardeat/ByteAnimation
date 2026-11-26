@@ -103,6 +103,7 @@ TEST_CASE("A clip only loads for the skeleton it was saved for") {
     const anim::Result<anim::Clip> loaded = anim::load_clip(anim::save(wave_clip(skeleton)), other);
     REQUIRE_FALSE(loaded.has_value());
     CHECK(loaded.error().message == "clip 'wave' was saved for another skeleton");
+    CHECK(loaded.error().code == anim::ErrorCode::InvalidData);
 }
 
 TEST_CASE("Wrong, truncated or damaged data is an error, never a crash") {
@@ -113,6 +114,8 @@ TEST_CASE("Wrong, truncated or damaged data is an error, never a crash") {
     CHECK(anim::load_skeleton(clip_bytes).error().message == "not skeleton data");
     CHECK(anim::load_clip(skeleton_bytes, skeleton).error().message == "not clip data");
     CHECK(anim::load_skeleton({}).error().message == "not skeleton data");
+    CHECK(anim::load_skeleton(clip_bytes).error().code == anim::ErrorCode::InvalidData);
+    CHECK(anim::load_clip(skeleton_bytes, skeleton).error().code == anim::ErrorCode::InvalidData);
 
     std::vector<std::byte> future = skeleton_bytes;
     future[4] = std::byte{9};
@@ -164,6 +167,11 @@ TEST_CASE("Files are written and read back") {
     const anim::Result<std::vector<std::byte>> missing = anim::read_file(path);
     REQUIRE_FALSE(missing.has_value());
     CHECK(missing.error().code == anim::ErrorCode::Io);
+
+    // A file in a directory that does not exist cannot be written.
+    const anim::Result<void> unwritable = anim::write_file(path.parent_path() / "no_such_directory" / "x.bsk", *bytes);
+    REQUIRE_FALSE(unwritable.has_value());
+    CHECK(unwritable.error().code == anim::ErrorCode::Io);
 }
 
 TEST_CASE("Damaged keys are reported like the builder reports them") {

@@ -24,7 +24,9 @@ bytee_anim_add_test_executable(bytee_anim_core_tests
         test_archive_formats.cpp
         test_blend_space_properties.cpp
         test_character.cpp
+        test_character_state.cpp
         test_clip.cpp
+        test_clip_annotations.cpp
         test_config.cpp
         test_config_disabled.cpp
         test_contacts.cpp
@@ -36,6 +38,7 @@ bytee_anim_add_test_executable(bytee_anim_core_tests
         test_motion.cpp
         test_pose.cpp
         test_pose_properties.cpp
+        test_program.cpp
         test_skeleton.cpp
         test_sync.cpp
         test_threads.cpp
@@ -82,10 +85,11 @@ if(BYTEE_ANIM_BUILD_PHYSICS_JOLT)
 endif()
 
 # JoltBackend in a game's own Jolt system: the test plays the game (it initializes Jolt, owns and steps the system), so
-# it links Jolt itself — privately, to this test only; the library still never exposes it.
+# it links Jolt itself — privately, to this test only; the library still never exposes it. The PhysicsBackend contract
+# is checked here for both Jolt backends (JoltWorld and JoltBackend).
 if(BYTEE_ANIM_BUILD_PHYSICS_JOLT)
     bytee_anim_add_test_executable(bytee_anim_physics_jolt_backend_tests
-        SOURCES test_jolt_backend.cpp
+        SOURCES test_jolt_backend.cpp test_physics_backends.cpp
         LIBRARIES bytee::anim_physics_jolt Jolt
     )
 endif()

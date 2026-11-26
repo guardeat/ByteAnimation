@@ -125,6 +125,32 @@ TEST_CASE("Two ragdolls far apart in one world fall independently, as each would
     CHECK(math::approx_equal(hips_a, hips_in_world(skeleton, lone, left), k_same));
 }
 
+TEST_CASE("A full world refuses scenery and ragdolls with CapacityExceeded and stays as it was") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
+    anim::JoltWorld world{{.max_bodies = 3}};
+    REQUIRE(world.add_ground(0.0f).has_value());
+    REQUIRE(world.add_box({.translation = {0, 0.5f, 0}}, {1, 0.5f, 1}).has_value());
+    // One body left: the ragdoll needs one per part. The bodies it made before running out are removed again.
+    REQUIRE(desc.parts.size() > 1);
+    const anim::Result<anim::detail::Ragdoll> ragdoll =
+        anim::detail::Ragdoll::create(world, skeleton, desc, {}, anim::Pose{skeleton});
+    REQUIRE_FALSE(ragdoll.has_value());
+    CHECK(ragdoll.error().code == anim::ErrorCode::CapacityExceeded);
+    CHECK(world.body_count() == 2);
+
+    REQUIRE(world.add_box({.translation = {3, 0.5f, 0}}, {1, 0.5f, 1}).has_value());
+    CHECK(world.body_count() == 3);
+    const anim::Result<void> box = world.add_box({.translation = {-3, 0.5f, 0}}, {1, 0.5f, 1});
+    REQUIRE_FALSE(box.has_value());
+    CHECK(box.error().code == anim::ErrorCode::CapacityExceeded);
+    const anim::Result<void> ground = world.add_ground(-1.0f);
+    REQUIRE_FALSE(ground.has_value());
+    CHECK(ground.error().code == anim::ErrorCode::CapacityExceeded);
+    CHECK(world.body_count() == 3);
+    CHECK(world.step(k_frame) == 1); // a full world still steps
+}
+
 TEST_CASE("A ragdoll dropped on a box comes to rest on top of it") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);

@@ -128,6 +128,7 @@ TEST_CASE("Ragdoll descs are validated: the problem and the part are named, crea
         change(desc);
         const anim::Result<void> valid = anim::validate_ragdoll_desc(skeleton, desc);
         REQUIRE_FALSE(valid.has_value());
+        CHECK(valid.error().code == anim::ErrorCode::InvalidArgument);
         anim::JoltWorld world;
         CHECK(anim::detail::Ragdoll::create(world, skeleton, desc, {}, anim::Pose{skeleton}).error().message ==
               valid.error().message);

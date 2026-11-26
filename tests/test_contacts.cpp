@@ -93,6 +93,16 @@ TEST_CASE("with_contacts validates, sorts, and in_contact handles wrapping conta
     CHECK_FALSE(clip.with_contacts({}, {1.0f}).has_value());
 }
 
+TEST_CASE("sync_markers_from: one marker per landing of the joint, sorted and distinct") {
+    // Unsorted, with another joint's contacts in between and two contacts starting at the same time.
+    const std::vector<anim::Contact> contacts{
+        {2, 0.6f, 0.8f}, {5, 0.1f, 0.2f}, {2, 0.9f, 0.1f}, {2, 0.1f, 0.3f}, {2, 0.6f, 0.7f}};
+    CHECK(anim::sync_markers_from(contacts, 2) == std::vector<float>{0.1f, 0.6f, 0.9f});
+    CHECK(anim::sync_markers_from(contacts, 5) == std::vector<float>{0.1f});
+    CHECK(anim::sync_markers_from(contacts, 3).empty()); // never lands
+    CHECK(anim::sync_markers_from({}, 2).empty());
+}
+
 TEST_CASE("Feet are found and their contacts detected from the motion") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::Clip clip = stepping_clip(skeleton);

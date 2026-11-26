@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <utility>
 #include <vector>
 
 namespace anim = bytee::anim;
@@ -44,6 +45,44 @@ TEST_CASE("Goal constructors resolve joints by name") {
     CHECK(anim::foot_placement_goal(skeleton, "pelvis", {"left_foot"}, {}).error().message ==
           "foot placement goal: unknown joint 'pelvis'");
     CHECK_FALSE(anim::foot_placement_goal(skeleton, "hips", {"spine"}, {}).has_value());
+    // Every refusal is an InvalidArgument.
+    CHECK(anim::two_bone_goal(skeleton, "spine").error().code == anim::ErrorCode::InvalidArgument);
+    CHECK(anim::look_at_goal(skeleton, "eye").error().code == anim::ErrorCode::InvalidArgument);
+    CHECK(anim::foot_placement_goal(skeleton, "hips", {"spine"}, {}).error().code == anim::ErrorCode::InvalidArgument);
+}
+
+TEST_CASE("two_bone and foot_placement hand out the settings added, and changing them changes the result") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    const anim::JointIndex left = joint(skeleton, "left_foot");
+    const anim::JointIndex hips = joint(skeleton, "hips");
+    anim::Goals goals{skeleton};
+    anim::TwoBoneGoal reach = *anim::two_bone_goal(skeleton, "left_foot");
+    reach.target.target = Vec3{0.1f, 0.4f, 0.3f};
+    const anim::GoalId reach_id = goals.add(reach);
+    CHECK(goals.two_bone(reach_id).target == Vec3{0.1f, 0.4f, 0.3f});
+    goals.two_bone(reach_id).target = Vec3{0.2f, 0.3f, 0.1f};
+    anim::Pose pose{skeleton};
+    goals.apply(pose, 0.02f);
+    CHECK(math::approx_equal(model_of(skeleton, pose)[left].translation, Vec3{0.2f, 0.3f, 0.1f}, 1e-4f));
+
+    anim::FootPlacementGoal feet =
+        *anim::foot_placement_goal(skeleton, "hips", {"left_foot", "right_foot"}, steps(0.2f, 0.2f));
+    feet.settings.halflife = 0.0f; // follow at once
+    anim::Goals placement{skeleton};
+    const anim::GoalId feet_id = placement.add(std::move(feet));
+    anim::FootPlacementSettings& settings = placement.foot_placement(feet_id);
+    CHECK(settings.halflife == 0.0f);
+    CHECK(settings.weight == 1.0f);
+    const auto hips_height = [&] {
+        anim::Pose placed{skeleton};
+        placement.apply(placed, 0.02f);
+        return model_of(skeleton, placed)[hips].translation.y;
+    };
+    CHECK(hips_height() == doctest::Approx(1.2f)); // the ground added: 0.2 high
+    settings.ground = steps(0.1f, 0.1f);
+    CHECK(hips_height() == doctest::Approx(1.1f)); // the ground set afterwards
+    settings.weight = 0.0f;
+    CHECK(hips_height() == doctest::Approx(1.0f)); // off: the animation's own height
 }
 
 TEST_CASE("A goal set solves its goals in order; goals can be updated and disabled") {

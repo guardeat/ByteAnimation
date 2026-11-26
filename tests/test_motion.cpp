@@ -3,6 +3,7 @@
 
 #include "support/joints.hpp"
 #include "support/print.hpp"
+#include "support/programs.hpp"
 #include "support/random.hpp"
 #include "support/skeletons.hpp"
 
@@ -19,31 +20,11 @@
 
 namespace anim = bytee::anim;
 namespace math = bytee::math;
+using bytee::tests::compile;
 using bytee::tests::joint;
+using bytee::tests::moving_clip;
 using math::Quat;
 using math::Vec3;
-
-namespace {
-
-// Two-key clips over 1 s on the humanoid: "hips" moves from x = 0 to x = `distance`, "spine" turns about Y to
-// `angle`, "head" stiffness goes from 1 to `stiffness`.
-anim::Clip moving_clip(const anim::Skeleton& skeleton, const char* name, float distance, float angle, float stiffness) {
-    anim::ClipBuilder builder{skeleton, name};
-    builder.translation("hips", {{0.0f, Vec3{0, 1, 0}}, {1.0f, Vec3{distance, 1, 0}}})
-        .rotation("spine", {{0.0f, Quat{}}, {1.0f, math::from_axis_angle(math::axis::y, angle)}})
-        .stiffness("head", {{0.0f, 1.0f}, {1.0f, stiffness}});
-    return *builder.build();
-}
-
-anim::Program compile(const anim::MotionBuilder& builder, anim::Motion output) {
-    anim::Result<anim::Program> program = builder.compile(output);
-    if (!program) {
-        FAIL(program.error().message);
-    }
-    return *std::move(program);
-}
-
-} // namespace
 
 TEST_CASE("A clip motion plays its clip as time advances") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();

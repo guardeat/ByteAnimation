@@ -41,6 +41,8 @@ TEST_CASE("find_two_bone_chain walks up two parents") {
     CHECK(anim::find_two_bone_chain(skeleton, "tail").error().message == "two-bone chain: unknown joint 'tail'");
     CHECK(anim::find_two_bone_chain(skeleton, "spine").error().message ==
           "two-bone chain: joint 'spine' has fewer than two ancestors");
+    CHECK(anim::find_two_bone_chain(skeleton, "tail").error().code == anim::ErrorCode::InvalidArgument);
+    CHECK(anim::find_two_bone_chain(skeleton, "spine").error().code == anim::ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("Two-bone IK puts the end on reachable targets, keeps bone lengths and the end's rotation") {

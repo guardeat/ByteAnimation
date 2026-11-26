@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 
 #include <limits>
+#include <span>
 #include <string>
 
 namespace anim = bytee::anim;
@@ -162,4 +163,21 @@ TEST_CASE("Subtrees are contiguous: subtree_end and is_ancestor agree with walki
     }
     CHECK(skeleton.subtree_end(0) == skeleton.joint_count()); // hips carry everything
     CHECK(skeleton.subtree_end(*skeleton.find_joint("head")) == *skeleton.find_joint("head") + 1u);
+}
+
+TEST_CASE("parents() lists parent(i) for every joint; the builder counts what was added") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    const std::span<const anim::JointIndex> parents = skeleton.parents();
+    REQUIRE(parents.size() == skeleton.joint_count());
+    for (anim::JointIndex i = 0; i < skeleton.joint_count(); ++i) {
+        CHECK(parents[i] == skeleton.parent(i));
+        CHECK(skeleton.is_root(i) == (parents[i] == anim::k_no_parent));
+    }
+    CHECK(anim::Skeleton{}.parents().empty());
+
+    anim::SkeletonBuilder builder;
+    CHECK(builder.size() == 0);
+    builder.add({.name = "a"}).add({.name = "a"}); // counted as added; build() rejects the duplicate
+    CHECK(builder.size() == 2);
+    CHECK(build_error(builder).message == "duplicate joint name 'a'");
 }

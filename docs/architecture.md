@@ -464,11 +464,14 @@ Two layers — a translation layer between animation and physics engines:
   the samples need them). The other dependencies are FetchContent downloads, which an offline build provides through
   `FETCHCONTENT_SOURCE_DIR_<NAME>`.
 - doctest unit tests, one executable per module (`bytee_anim_core_tests`, `bytee_anim_importer_tests`,
-  `bytee_anim_physics_logic_tests`, `bytee_anim_physics_tests`, `bytee_anim_physics_jolt_backend_tests`), each linking
-  only its module; one ctest entry per test
-  file (doctest's source-file filter; an entry that selects no test fails). Shared helpers in `tests/support/`
-  (`joint()` fails the test for an unknown name, `model_of`, `max_rotation_error`, test skeletons, random poses, physics
-  fixtures: fixed 60 Hz frames, `joint_in_world`, a reacting humanoid `ReactionScene`). Files a test writes go to the
+  `bytee_anim_physics_logic_tests`, `bytee_anim_physics_tests`), each linking only its module, plus
+  `bytee_anim_physics_jolt_backend_tests` (links Jolt itself to play a game owning its Jolt system: `JoltBackend` in it,
+  and the `PhysicsBackend` contract checked directly on both `JoltWorld` and `JoltBackend`); one ctest entry per test
+  file (doctest's source-file filter; an entry that selects no test fails). Every public function is exercised by a
+  test that checks its result, errors by their documented `ErrorCode`. Shared helpers in `tests/support/`
+  (`joint()` fails the test for an unknown name, `model_of`, `max_rotation_error`, test skeletons, random poses, small
+  clips and compiling (`programs.hpp`), physics fixtures: fixed 60 Hz frames, `joint_in_world`, a reacting humanoid
+  `ReactionScene`, a game's own Jolt system `GameWorld` (`jolt_game.hpp`)). Files a test writes go to the
   build directory. Property tests on random inputs use fixed seeds; golden runtime-format files of every version the
   loader accepts are in `tests/data/`. Death tests: one executable (`bytee_anim_death_tests`) runs the case named by its
   argument, one ctest entry per case; cases for library asserts run only where the library has asserts (single-config

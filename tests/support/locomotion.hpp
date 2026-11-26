@@ -5,6 +5,7 @@
 // look-at goal. Used by the allocation and threading tests.
 
 #include "support/joints.hpp"
+#include "support/programs.hpp"
 #include "support/skeletons.hpp"
 
 #include <bytee/anim/character.hpp>
@@ -65,14 +66,6 @@ inline anim::Program compile_locomotion(const anim::Skeleton& skeleton, const an
     const anim::Motion move =
         m.blend_space(speed, {{0.0f, m.clip(idle)}, {1.5f, m.clip(walk)}, {4.0f, m.clip(run)}}, {.sync = true});
     anim::Result<anim::Program> compiled = m.compile(blend(move, m.clip(wave), wave_weight, m.subtree_mask("spine")));
-    REQUIRE(compiled.has_value());
-    return *std::move(compiled);
-}
-
-// A program playing `clip` alone.
-inline anim::Program compile_clip(const anim::Skeleton& skeleton, const anim::Clip& clip) {
-    anim::MotionBuilder m{skeleton};
-    anim::Result<anim::Program> compiled = m.compile(m.clip(clip));
     REQUIRE(compiled.has_value());
     return *std::move(compiled);
 }

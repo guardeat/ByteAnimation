@@ -93,6 +93,29 @@ TEST_CASE("Linear and step interpolation between keys, holding the ends") {
     CHECK(pose.stiffness()[arm] == doctest::Approx(0.05f));
 }
 
+TEST_CASE("sample_joint is what sample writes for that joint; is_for names the skeleton") {
+    const anim::Skeleton skeleton = bytee::tests::humanoid();
+    anim::ClipBuilder builder{skeleton, "mixed"};
+    builder.translation("hips", {{0.5f, Vec3{0, 1, 0}}, {1.5f, Vec3{2, 1, 0}}})
+        .rotation("spine", {{0.0f, Quat{}}, {2.0f, math::from_axis_angle(math::axis::y, 1.0f)}})
+        .scale("head", {{0.0f, Vec3{1, 1, 1}}, {1.0f, Vec3{3, 3, 3}}}, anim::Interpolation::Step);
+    const anim::Clip clip = build(builder);
+    anim::Pose pose{skeleton};
+    for (const anim::Wrap wrap : {anim::Wrap::Loop, anim::Wrap::Clamp}) {
+        for (float time = -0.75f; time < 3.0f; time += 0.25f) {
+            clip.sample(time, pose, wrap);
+            for (anim::JointIndex i = 0; i < skeleton.joint_count(); ++i) {
+                CHECK(clip.sample_joint(i, time, wrap) == pose.local(i)); // the same code path: bit for bit
+            }
+        }
+    }
+
+    CHECK(clip.is_for(skeleton));
+    CHECK(clip.is_for(bytee::tests::humanoid()));                              // an identical skeleton built again
+    CHECK_FALSE(clip.is_for(bytee::tests::chain(skeleton.joint_count(), {}))); // same size, other hierarchy
+    CHECK_FALSE(anim::Clip{}.is_for(skeleton));
+}
+
 TEST_CASE("Rotations are normalized and interpolate along the shortest path") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     anim::ClipBuilder builder{skeleton};
