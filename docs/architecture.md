@@ -430,15 +430,15 @@ Two layers — a translation layer between animation and physics engines:
 - Options: `BYTEE_ANIM_ASSERTS`, `BYTEE_ANIM_WARNINGS_AS_ERRORS`, `BYTEE_ANIM_LTO`, `BYTEE_ANIM_BUILD_TESTS`,
   `BYTEE_ANIM_BUILD_BENCHMARKS`, `BYTEE_ANIM_SANITIZE`, `BYTEE_ANIM_BYTEMATH_DIR`.
 - doctest unit tests, one executable per module (`bytee_anim_core_tests`, `bytee_anim_importer_tests`,
-  `bytee_anim_physics_tests`), each linking only its module; one ctest entry per test file (doctest's source-file
-  filter; an entry that selects no test fails). Shared helpers in `tests/support/` (`joint()` fails the test for an
-  unknown name, `model_of`, `max_rotation_error`, test skeletons, random poses, physics fixtures: fixed 60 Hz frames,
-  `joint_in_world`, a reacting humanoid `ReactionScene`). Files a test writes go to the build
-  directory. Property tests on random inputs use fixed seeds; golden runtime-format files of every version the loader
-  accepts are in `tests/data/`. Death tests: one executable (`bytee_anim_death_tests`) runs the case named by its
+  `bytee_anim_physics_logic_tests`, `bytee_anim_physics_tests`), each linking only its module; one ctest entry per test
+  file (doctest's source-file filter; an entry that selects no test fails). Shared helpers in `tests/support/`
+  (`joint()` fails the test for an unknown name, `model_of`, `max_rotation_error`, test skeletons, random poses, physics
+  fixtures: fixed 60 Hz frames, `joint_in_world`, a reacting humanoid `ReactionScene`). Files a test writes go to the
+  build directory. Property tests on random inputs use fixed seeds; golden runtime-format files of every version the
+  loader accepts are in `tests/data/`. Death tests: one executable (`bytee_anim_death_tests`) runs the case named by its
   argument, one ctest entry per case; library asserts are registered only when the library is built with asserts on.
 - Zero-allocation tests (`tests/allocation/`): `bytee_anim_allocation_tests` (core) and
-  `bytee_anim_physics_allocation_tests` (with `BYTEE_ANIM_BUILD_PHYSICS`) replace every global `operator new` /
+  `bytee_anim_physics_allocation_tests` (with `BYTEE_ANIM_BUILD_PHYSICS_JOLT`) replace every global `operator new` /
   `delete` overload with versions counting per thread (`AllocationCounter`, `allocations_of`) and forwarding to the C
   allocator. After a warm-up frame they check that `Character::update` (synced blend space, masked blend, masked layer,
   root motion, events, a goal, an inertialized switch), `ProgramState` (update, evaluate, clip weights, joint deltas),
@@ -460,7 +460,13 @@ Two layers — a translation layer between animation and physics engines:
   `BYTEE_ANIM_BUILD_PHYSICS_JOLT` (default on: the Jolt backend, fetches Jolt; samples need it); physics tests
   (`test_physics_world.cpp`, `test_ragdoll.cpp`, `test_ragdoll_motors.cpp`, `test_ragdoll_shapes.cpp`,
   `test_reaction_states.cpp`, `test_reactions.cpp`) form `bytee_anim_physics_tests` (white-box where they test the
-  internal `detail::Ragdoll` against a `JoltWorld`).
+  internal `detail::Ragdoll` against a `JoltWorld`; with `BYTEE_ANIM_BUILD_PHYSICS_JOLT`). PhysicalCharacter's
+  reaction logic is tested without any engine in `bytee_anim_physics_logic_tests` (`test_physical_character.cpp`,
+  `test_physical_character_falls.cpp`; links only `bytee::anim_physics`, built with `BYTEE_ANIM_BUILD_PHYSICS`): a
+  scripted `FakeBackend` (`tests/support/fake_backend.hpp`) records every call per ragdoll (the bodies built, the last
+  drive, teleports, impulses, destroys) and returns the state the test sets (body transforms, the fastest body's
+  speed, sleep, a full world), so drive targets and stiffness are checked exactly frame by frame (1/8 s frames and
+  binary-fraction options) — and a backend other than Jolt is shown to plug in.
 - Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds) builds the samples with ByteRender from
   `BYTEE_ANIM_BYTERENDER_DIR` (default: the sibling `../ByteRender`, added with `add_subdirectory`; needs Vulkan).
   The window and ImGui helpers are ByteRender's own sample helpers (`samples/common`), compiled from its tree;

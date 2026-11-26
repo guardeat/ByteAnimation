@@ -56,8 +56,17 @@ if(BYTEE_ANIM_BUILD_IMPORTER)
     target_compile_definitions(bytee_anim_importer_tests PRIVATE "BYTEE_ANIM_TEST_ASSETS=\"${assets_dir}\"")
 endif()
 
-# Physics tests (Jolt): ragdolls, joint limits, motors and reactions.
+# Physics logic tests: PhysicalCharacter on a scripted fake backend (support/fake_backend.hpp), no physics engine —
+# exact and deterministic, and proof that a backend other than Jolt plugs in.
 if(BYTEE_ANIM_BUILD_PHYSICS)
+    bytee_anim_add_test_executable(bytee_anim_physics_logic_tests
+        SOURCES test_physical_character.cpp test_physical_character_falls.cpp
+        LIBRARIES bytee::anim_physics
+    )
+endif()
+
+# Physics tests (Jolt): ragdolls, joint limits, motors and reactions.
+if(BYTEE_ANIM_BUILD_PHYSICS_JOLT)
     bytee_anim_add_test_executable(bytee_anim_physics_tests
         SOURCES test_physics_world.cpp test_ragdoll.cpp test_ragdoll_motors.cpp test_ragdoll_shapes.cpp
             test_reaction_states.cpp test_reactions.cpp
@@ -73,7 +82,7 @@ bytee_anim_add_test_executable(bytee_anim_allocation_tests
     LIBRARIES bytee::anim
 )
 target_sources(bytee_anim_allocation_tests PRIVATE allocation/counting_allocator.cpp)
-if(BYTEE_ANIM_BUILD_PHYSICS)
+if(BYTEE_ANIM_BUILD_PHYSICS_JOLT)
     bytee_anim_add_test_executable(bytee_anim_physics_allocation_tests
         SOURCES allocation/test_physics_allocations.cpp
         LIBRARIES bytee::anim_physics_jolt
