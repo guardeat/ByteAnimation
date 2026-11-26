@@ -13,6 +13,8 @@ option(BYTEE_ANIM_BUILD_PHYSICS "Build the physics module (bytee::anim_physics: 
 option(BYTEE_ANIM_BUILD_PHYSICS_JOLT "Build the Jolt backend (bytee::anim_physics_jolt, fetches Jolt Physics)" ON)
 option(BYTEE_ANIM_BUILD_SAMPLES "Build the ByteRender samples (needs the importer, ByteRender and Vulkan)"
     ${PROJECT_IS_TOP_LEVEL})
+option(BYTEE_ANIM_DOWNLOAD_ASSETS
+    "Download the Khronos glTF sample models (the model-based importer tests and the samples need them)" ON)
 option(BYTEE_ANIM_BUILD_TESTS "Build ByteAnimation tests" ${PROJECT_IS_TOP_LEVEL})
 option(BYTEE_ANIM_BUILD_BENCHMARKS "Build ByteAnimation micro-benchmarks" ${PROJECT_IS_TOP_LEVEL})
 

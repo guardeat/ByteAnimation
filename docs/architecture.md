@@ -21,10 +21,10 @@ bytee::anim            core: skeleton, pose, clips, pose algebra, character, goa
    ↑
 bytee::anim_physics    physical characters, any engine: PhysicsBackend, PhysicalCharacter (steps 12-14, R4)
    ↑
-bytee::anim_physics_jolt  Jolt behind PhysicsBackend: JoltWorld (Jolt, private)
+bytee::anim_physics_jolt  Jolt behind PhysicsBackend: JoltWorld, JoltBackend (Jolt, private)
 bytee::anim_importer   glTF → skeleton, skins, clips (cgltf, private)                     (step 4)
                        (both depend on the core only; neither on the other)
-samples/               ByteRender samples (01_clip_player)                                (step 5)
+samples/               ByteRender samples (01_clip_player, 02_fox_hunt; shared samples/common) (step 5, R7)
 ```
 ```
 include/bytee/anim/          public API (one concept per header)
@@ -57,6 +57,7 @@ physics/
   include/bytee/anim/detail/ragdoll.hpp  internal: one character's ragdoll in a backend (pose <-> bodies)
 physics_jolt/
   include/bytee/anim/jolt_world.hpp      JoltWorld: a Jolt world of its own (PhysicsBackend)
+  include/bytee/anim/jolt_backend.hpp    JoltBackend: ragdolls in a game's own Jolt system (PhysicsBackend)
   src/jolt_ragdolls.hpp                  the ragdolls of one Jolt system (build, drive, read, place)
 src/                    implementations, plus private headers:
   validation.hpp        every data rule for clips and skeletons (ClipBuilder, Clip annotations, the archive)
@@ -445,7 +446,7 @@ Two layers — a translation layer between animation and physics engines:
 
 ## 12. Errors
 - `Result<T>` = `std::expected<T, Error>`; `Error { ErrorCode code; std::string message; }`; `make_error(code,
-  "format {}", args...)`. Codes: `InvalidArgument`, `InvalidData`.
+  "format {}", args...)`. Codes: `InvalidArgument`, `InvalidData`, `Io`, `CapacityExceeded`.
 - `BYTEE_ANIM_ASSERT(condition, "format {}", args...)` for programmer errors (index out of range, mismatched pose and
   skeleton sizes); on unless `NDEBUG`, or forced with `BYTEE_ANIM_ASSERTS` = `ON` / `OFF`.
 
@@ -453,16 +454,25 @@ Two layers — a translation layer between animation and physics engines:
 - CMake static library `bytee::anim` (C++23), linking `bytee::math` publicly. ByteMath comes from
   `BYTEE_ANIM_BYTEMATH_DIR` (default: the sibling `../ByteMath`) unless a `bytee::math` target already exists.
 - Presets `debug`, `release` (LTO), `asan` (ASan + UBSan), `tsan`.
-- Options: `BYTEE_ANIM_ASSERTS`, `BYTEE_ANIM_WARNINGS_AS_ERRORS`, `BYTEE_ANIM_LTO`, `BYTEE_ANIM_BUILD_TESTS`,
-  `BYTEE_ANIM_BUILD_BENCHMARKS`, `BYTEE_ANIM_SANITIZE`, `BYTEE_ANIM_BYTEMATH_DIR`.
+- Options: `BYTEE_ANIM_ASSERTS`, `BYTEE_ANIM_WARNINGS_AS_ERRORS`, `BYTEE_ANIM_LTO`, `BYTEE_ANIM_BUILD_IMPORTER`,
+  `BYTEE_ANIM_BUILD_PHYSICS`, `BYTEE_ANIM_BUILD_PHYSICS_JOLT`, `BYTEE_ANIM_BUILD_SAMPLES`, `BYTEE_ANIM_BUILD_TESTS`,
+  `BYTEE_ANIM_BUILD_BENCHMARKS`, `BYTEE_ANIM_DOWNLOAD_ASSETS`, `BYTEE_ANIM_SANITIZE`, `BYTEE_ANIM_BYTEMATH_DIR`,
+  `BYTEE_ANIM_BYTERENDER_DIR`.
+- Jolt is compiled optimized in Debug too (D4): unoptimized, it dominated every debug physics test and sample frame.
+  Our own code stays unoptimized there; sanitizers still cover Jolt's code.
+- Offline builds: `BYTEE_ANIM_DOWNLOAD_ASSETS=OFF` skips the Khronos models (the importer tests on them are left out;
+  the samples need them). The other dependencies are FetchContent downloads, which an offline build provides through
+  `FETCHCONTENT_SOURCE_DIR_<NAME>`.
 - doctest unit tests, one executable per module (`bytee_anim_core_tests`, `bytee_anim_importer_tests`,
-  `bytee_anim_physics_logic_tests`, `bytee_anim_physics_tests`), each linking only its module; one ctest entry per test
+  `bytee_anim_physics_logic_tests`, `bytee_anim_physics_tests`, `bytee_anim_physics_jolt_backend_tests`), each linking
+  only its module; one ctest entry per test
   file (doctest's source-file filter; an entry that selects no test fails). Shared helpers in `tests/support/`
   (`joint()` fails the test for an unknown name, `model_of`, `max_rotation_error`, test skeletons, random poses, physics
   fixtures: fixed 60 Hz frames, `joint_in_world`, a reacting humanoid `ReactionScene`). Files a test writes go to the
   build directory. Property tests on random inputs use fixed seeds; golden runtime-format files of every version the
   loader accepts are in `tests/data/`. Death tests: one executable (`bytee_anim_death_tests`) runs the case named by its
-  argument, one ctest entry per case; library asserts are registered only when the library is built with asserts on.
+  argument, one ctest entry per case; cases for library asserts run only where the library has asserts (single-config
+  generators register them only then; multi-config generators register them and disable them per configuration).
 - Zero-allocation tests (`tests/allocation/`): `bytee_anim_allocation_tests` (core) and
   `bytee_anim_physics_allocation_tests` (with `BYTEE_ANIM_BUILD_PHYSICS_JOLT`) replace every global `operator new` /
   `delete` overload with versions counting per thread (`AllocationCounter`, `allocations_of`) and forwarding to the C

@@ -46,14 +46,21 @@ target_compile_definitions(bytee_anim_core_tests
     PRIVATE "BYTEE_ANIM_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/data\""
 )
 
-# Importer tests on the Khronos glTF sample models (see bytee_anim_download_test_assets).
+# Importer tests: small inline files always; the Khronos glTF sample models (see bytee_anim_download_test_assets)
+# when they are downloaded.
 if(BYTEE_ANIM_BUILD_IMPORTER)
-    bytee_anim_download_test_assets(assets_dir)
+    set(importer_test_sources test_gltf_errors.cpp test_gltf_files.cpp)
+    if(BYTEE_ANIM_DOWNLOAD_ASSETS)
+        list(APPEND importer_test_sources test_gltf.cpp)
+    endif()
     bytee_anim_add_test_executable(bytee_anim_importer_tests
-        SOURCES test_gltf.cpp test_gltf_errors.cpp test_gltf_files.cpp
+        SOURCES ${importer_test_sources}
         LIBRARIES bytee::anim_importer
     )
-    target_compile_definitions(bytee_anim_importer_tests PRIVATE "BYTEE_ANIM_TEST_ASSETS=\"${assets_dir}\"")
+    if(BYTEE_ANIM_DOWNLOAD_ASSETS)
+        bytee_anim_download_test_assets(assets_dir)
+        target_compile_definitions(bytee_anim_importer_tests PRIVATE "BYTEE_ANIM_TEST_ASSETS=\"${assets_dir}\"")
+    endif()
 endif()
 
 # Physics logic tests: PhysicalCharacter on a scripted fake backend (support/fake_backend.hpp), no physics engine —
@@ -117,45 +124,55 @@ endfunction()
 bytee_anim_add_death_case(assert_failure
     "tests[/\\\\]death[/\\\\]assert_failure.cpp:18: in '[^']*assert_failure[^']*'.*condition: joint < count.*message:   joint 7 out of range [[]0, 4[)]")
 
-# Asserts inside the compiled library fire only when the library is built with asserts on.
-if(BYTEE_ANIM_ASSERTS STREQUAL "ON" OR (BYTEE_ANIM_ASSERTS STREQUAL "AUTO" AND CMAKE_BUILD_TYPE STREQUAL "Debug"))
-    set(BYTEE_ANIM_LIBRARY_ASSERTS ON)
+# Asserts inside the compiled library fire only when the library is built with asserts on: ON, OFF, or AUTO — on unless
+# NDEBUG, which CMake's default flags define in every configuration but Debug. Single-config generators register only
+# the cases that can fire; multi-config ones register them all and disable them in configurations without asserts.
+if(BYTEE_ANIM_ASSERTS STREQUAL "AUTO")
+    set(library_asserts "$<CONFIG:Debug>")
 else()
-    set(BYTEE_ANIM_LIBRARY_ASSERTS OFF)
+    set(library_asserts "$<BOOL:${BYTEE_ANIM_ASSERTS}>")
 endif()
+get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 
-if(BYTEE_ANIM_LIBRARY_ASSERTS)
-    bytee_anim_add_death_case(pose_size_mismatch
-        "condition: pose.joint_count[(][)] == count.*message:   pose has 1 joints, skeleton 2")
-    bytee_anim_add_death_case(model_output_size_mismatch "message:   model output has 1 entries, skeleton 2 joints")
-    bytee_anim_add_death_case(blend_pose_size_mismatch "message:   poses have 1 and 2 joints")
-    bytee_anim_add_death_case(blend_mask_size_mismatch "message:   mask has 3 joints, poses 2")
-    bytee_anim_add_death_case(add_pose_delta_size_mismatch "message:   poses have 2 and 1 joints")
-    bytee_anim_add_death_case(joint_out_of_range "message:   joint 1 out of range [[]0, 1[)]")
-    bytee_anim_add_death_case(subtree_end_out_of_range "message:   joint 5 out of range [[]0, 3[)]")
-    bytee_anim_add_death_case(clip_pose_mismatch "message:   pose has 1 joints, clip 'walk' 2")
-    bytee_anim_add_death_case(clip_joint_out_of_range "message:   joint 4 out of range [[]0, 2[)]")
-    bytee_anim_add_death_case(find_feet_other_skeleton "message:   clip 'walk' was built for another skeleton")
-    bytee_anim_add_death_case(detect_contacts_other_skeleton "message:   clip 'run' was built for another skeleton")
-    bytee_anim_add_death_case(inertializer_pose_mismatch "message:   pose has 1 joints, inertializer 2")
-    bytee_anim_add_death_case(inertializer_halflife_not_positive
-        "message:   inertialization halflife -0.5 is not positive")
-    bytee_anim_add_death_case(motion_other_builder "message:   blend: motions of another builder")
-    bytee_anim_add_death_case(additive_other_builder "message:   additive: motions of another builder")
-    bytee_anim_add_death_case(blend_space_other_builder "message:   blend_space: motions of another builder")
-    bytee_anim_add_death_case(blend_empty_motion "message:   blend: empty motion")
-    bytee_anim_add_death_case(additive_empty_motion "message:   additive: empty motion")
-    bytee_anim_add_death_case(program_clip_slot_out_of_range "message:   clip slot 1 out of range [[]0, 1[)]")
-    bytee_anim_add_death_case(program_param_name_out_of_range "message:   parameter 3 out of range [[]0, 1[)]")
-    bytee_anim_add_death_case(param_of_other_program "message:   parameter 1 out of range [[]0, 1[)]")
-    bytee_anim_add_death_case(clip_time_slot_out_of_range "message:   clip slot 2 out of range [[]0, 1[)]")
-    bytee_anim_add_death_case(evaluate_pose_mismatch "message:   pose has 1 joints, program 2")
-    bytee_anim_add_death_case(blend_space_out_of_range "message:   blend space 1 out of range [[]0, 1[)]")
-    bytee_anim_add_death_case(blend_space_weights_too_few "message:   1 weights for 3 samples")
-    bytee_anim_add_death_case(clip_weights_too_few "message:   1 weights for 2 clips")
-    bytee_anim_add_death_case(goal_of_another_kind "message:   goal 0 is of another kind")
-    bytee_anim_add_death_case(layer_out_of_range "message:   layer 2 out of range [[]0, 0[)]")
-endif()
+function(bytee_anim_add_library_death_case name expected)
+    if(multi_config)
+        bytee_anim_add_death_case(${name} "${expected}")
+        set_tests_properties(bytee_anim_death_tests.${name} PROPERTIES DISABLED "$<NOT:${library_asserts}>")
+    elseif(BYTEE_ANIM_ASSERTS STREQUAL "ON" OR (BYTEE_ANIM_ASSERTS STREQUAL "AUTO" AND CMAKE_BUILD_TYPE STREQUAL "Debug"))
+        bytee_anim_add_death_case(${name} "${expected}")
+    endif()
+endfunction()
+
+bytee_anim_add_library_death_case(pose_size_mismatch
+    "condition: pose.joint_count[(][)] == count.*message:   pose has 1 joints, skeleton 2")
+bytee_anim_add_library_death_case(model_output_size_mismatch "message:   model output has 1 entries, skeleton 2 joints")
+bytee_anim_add_library_death_case(blend_pose_size_mismatch "message:   poses have 1 and 2 joints")
+bytee_anim_add_library_death_case(blend_mask_size_mismatch "message:   mask has 3 joints, poses 2")
+bytee_anim_add_library_death_case(add_pose_delta_size_mismatch "message:   poses have 2 and 1 joints")
+bytee_anim_add_library_death_case(joint_out_of_range "message:   joint 1 out of range [[]0, 1[)]")
+bytee_anim_add_library_death_case(subtree_end_out_of_range "message:   joint 5 out of range [[]0, 3[)]")
+bytee_anim_add_library_death_case(clip_pose_mismatch "message:   pose has 1 joints, clip 'walk' 2")
+bytee_anim_add_library_death_case(clip_joint_out_of_range "message:   joint 4 out of range [[]0, 2[)]")
+bytee_anim_add_library_death_case(find_feet_other_skeleton "message:   clip 'walk' was built for another skeleton")
+bytee_anim_add_library_death_case(detect_contacts_other_skeleton "message:   clip 'run' was built for another skeleton")
+bytee_anim_add_library_death_case(inertializer_pose_mismatch "message:   pose has 1 joints, inertializer 2")
+bytee_anim_add_library_death_case(inertializer_halflife_not_positive
+    "message:   inertialization halflife -0.5 is not positive")
+bytee_anim_add_library_death_case(motion_other_builder "message:   blend: motions of another builder")
+bytee_anim_add_library_death_case(additive_other_builder "message:   additive: motions of another builder")
+bytee_anim_add_library_death_case(blend_space_other_builder "message:   blend_space: motions of another builder")
+bytee_anim_add_library_death_case(blend_empty_motion "message:   blend: empty motion")
+bytee_anim_add_library_death_case(additive_empty_motion "message:   additive: empty motion")
+bytee_anim_add_library_death_case(program_clip_slot_out_of_range "message:   clip slot 1 out of range [[]0, 1[)]")
+bytee_anim_add_library_death_case(program_param_name_out_of_range "message:   parameter 3 out of range [[]0, 1[)]")
+bytee_anim_add_library_death_case(param_of_other_program "message:   parameter 1 out of range [[]0, 1[)]")
+bytee_anim_add_library_death_case(clip_time_slot_out_of_range "message:   clip slot 2 out of range [[]0, 1[)]")
+bytee_anim_add_library_death_case(evaluate_pose_mismatch "message:   pose has 1 joints, program 2")
+bytee_anim_add_library_death_case(blend_space_out_of_range "message:   blend space 1 out of range [[]0, 1[)]")
+bytee_anim_add_library_death_case(blend_space_weights_too_few "message:   1 weights for 3 samples")
+bytee_anim_add_library_death_case(clip_weights_too_few "message:   1 weights for 2 clips")
+bytee_anim_add_library_death_case(goal_of_another_kind "message:   goal 0 is of another kind")
+bytee_anim_add_library_death_case(layer_out_of_range "message:   layer 2 out of range [[]0, 0[)]")
 
 # The benchmarks run as a test in quick mode (small workloads, one run): judged by exit code only.
 if(TARGET bytee_anim_benchmarks)

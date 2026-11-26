@@ -65,7 +65,9 @@ function(bytee_anim_download_test_assets out_dir)
             EXPECTED_HASH SHA256=${sha256} TLS_VERIFY ON STATUS status)
         list(GET status 0 status_code)
         if(NOT status_code EQUAL 0)
-            message(FATAL_ERROR "downloading test model ${model} failed: ${status}")
+            message(FATAL_ERROR "downloading test model ${model} failed: ${status}. Offline, configure with "
+                                "-DBYTEE_ANIM_DOWNLOAD_ASSETS=OFF (and -DBYTEE_ANIM_BUILD_SAMPLES=OFF): the tests that "
+                                "need the models are left out.")
         endif()
     endforeach()
     set(${out_dir} "${assets_dir}" PARENT_SCOPE)
@@ -94,6 +96,9 @@ function(bytee_anim_fetch_jolt)
         set(CMAKE_CXX_ARCHIVE_APPEND "<CMAKE_AR> Sq <TARGET> <LINK_FLAGS> <OBJECTS>")
         set(CMAKE_CXX_ARCHIVE_FINISH "<CMAKE_RANLIB> -no_warning_for_no_symbols -c <TARGET>")
     endif()
+    # Jolt is optimized in Debug too (below): MSVC refuses /O2 with the runtime checks, so they are dropped for Jolt only
+    # (this function's scope).
+    string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
     FetchContent_Declare(jolt
         URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.6.0.tar.gz
         URL_HASH SHA256=6e069ee0172478cc78182047aac87e5310ba14a67a53348ae14cc37801fd3f8e
@@ -101,9 +106,12 @@ function(bytee_anim_fetch_jolt)
         SYSTEM
     )
     FetchContent_MakeAvailable(jolt)
+    # Unoptimized, Jolt dominates every debug physics test and sample frame; optimizing it keeps Debug builds usable
+    # while our own code stays unoptimized and debuggable. Sanitizer flags still apply (they are not optimization
+    # flags), and Jolt's asserts still follow the build type.
     if(MSVC)
-        target_compile_options(Jolt PRIVATE /W0)
+        target_compile_options(Jolt PRIVATE /W0 "$<$<CONFIG:Debug>:/O2;/Ob2>")
     else()
-        target_compile_options(Jolt PRIVATE -w)
+        target_compile_options(Jolt PRIVATE -w $<$<CONFIG:Debug>:-O2>)
     endif()
 endfunction()

@@ -84,6 +84,9 @@ and standalone: the core depends only on ByteMath. **Performance is a primary go
 | blend space | a node blending samples by parameter values |
 | sample | one entry of a blend space (a position and a motion) — never "sample" for sampling a clip inside programs |
 | layer | a program played over a character's base motion |
+| ragdoll | a character's physics bodies, one per part (a joint with a body), and the constraints between them |
+| backend | a physics engine behind `PhysicsBackend` (`JoltWorld`, `JoltBackend`, or the user's own) |
+| physical character | a character whose pose drives a ragdoll and reacts: hit, falling, lying, getting up (`PhysicalCharacter`) |
 
 ## Performance rules
 - No heap allocation, exceptions, RTTI, virtual calls or locks while evaluating a frame (sampling, blending,

@@ -8,7 +8,6 @@
 
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -54,11 +53,10 @@ TEST_CASE("Truncated files are invalid data") {
     CHECK(import_error(path, anim::ErrorCode::InvalidData) ==
           std::format("cannot load '{}': invalid JSON", path.string()));
 
-    // A binary glTF cut short.
-    std::ifstream fox{std::filesystem::path{BYTEE_ANIM_TEST_ASSETS} / "Fox.glb", std::ios::binary};
-    std::string bytes(4096, '\0');
-    fox.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    REQUIRE(fox.good());
+    // A binary glTF cut short: its header and JSON chunk header promise 4000 bytes of JSON, none follow.
+    const std::string bytes{"glTF\x02\0\0\0\xA0\x0F\0\0" // magic, version 2, total length 4000 (little-endian)
+                            "\xA0\x0F\0\0JSON",          // chunk length 4000, chunk type
+                            20};
     const std::filesystem::path glb = gltf::write_file("truncated.glb", bytes);
     CHECK(import_error(glb, anim::ErrorCode::InvalidData) ==
           std::format("cannot load '{}': data too short", glb.string()));
