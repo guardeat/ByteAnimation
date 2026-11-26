@@ -14,11 +14,10 @@
 // host-visible buffers, one per frame in flight (the swapchain's throttling keeps the GPU from reading one while it is
 // rewritten), and read by the shaders through their device addresses. Meshes are uploaded once.
 
-#include "character_model.hpp"
-
 #include <bytee/core/result.hpp>
 #include <bytee/math/mat.hpp>
 #include <bytee/render/graph/render_graph.hpp>
+#include <bytee/samples/character_model.hpp>
 
 #include <cstdint>
 #include <span>

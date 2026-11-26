@@ -1,4 +1,4 @@
-#include "model_info.hpp"
+#include <bytee/samples/model_info.hpp>
 
 #include <algorithm>
 #include <cctype>

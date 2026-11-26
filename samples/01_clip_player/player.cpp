@@ -1,45 +1,47 @@
 #include "player.hpp"
 
-#include "model_info.hpp"
-#include "skinning.hpp"
+#include "skeleton_lines.hpp"
 
-#include <bytee/anim/motion.hpp>
 #include <bytee/math/projection.hpp>
+#include <bytee/samples/model_info.hpp>
+#include <bytee/samples/skinning.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <cmath>
-#include <format>
-#include <span>
-#include <string_view>
-#include <variant>
+#include <utility>
 
 namespace bytee::samples {
 
 namespace {
 
-constexpr std::size_t k_event_log_size = 6;
-
-// Bone colors (linear RGB): stiffness lerps from limp to holding the pose; a foot in contact is planted.
-constexpr math::Vec4 k_limp{0.20f, 0.45f, 1.00f, 1.0f};
-constexpr math::Vec4 k_stiff{1.00f, 0.55f, 0.10f, 1.0f};
-constexpr math::Vec4 k_planted{0.20f, 0.95f, 0.30f, 1.0f};
-constexpr math::Vec4 k_target{1.00f, 0.90f, 0.10f, 1.0f};
 constexpr math::Vec4 k_clay{0.80f, 0.62f, 0.48f, 1.0f}; // the mesh (linear)
 
 } // namespace
 
 Player::Player(CharacterModel model)
     : model_(std::move(model))
-    , animator_(model_.asset.skeleton)
+    , playback_(model_.asset.skeleton, model_.asset.clips)
     , pose_(model_.asset.skeleton)
     , model_matrices_(model_.asset.skeleton.joint_count())
     , joint_matrices_(model_.asset.skins[0].joints.size()) {
     lines_.reserve(2 * model_matrices_.size() + 6);
-    rebuild();
     update(0.0f);
-    // Frame the bind-time joint positions.
+    frame_joints();
+    meters_per_unit_ = size_ > 10.0f ? 0.01f : 1.0f; // rigs over 10 units tall are in centimeters
+
+    const anim::Skeleton& skeleton = model_.asset.skeleton;
+    const std::optional<anim::JointIndex> head = find_head(skeleton);
+    std::vector<math::Transform> rest(skeleton.joint_count());
+    anim::to_model(skeleton, anim::Pose{skeleton}, rest);
+    facing_ = estimate_facing(skeleton, rest, head, size_);
+    if (head) {
+        look_at_ = LookAt::create(skeleton, playback_.goals(), *head, facing_, size_);
+    }
+}
+
+// The size and center of the joints' bounds in the first pose shown.
+void Player::frame_joints() {
     math::Vec3 low{1e30f, 1e30f, 1e30f};
     math::Vec3 high = -low;
     for (const math::Mat4& joint : model_matrices_) {
@@ -48,98 +50,22 @@ Player::Player(CharacterModel model)
     }
     size_ = std::max(math::length(high - low), 1e-3f);
     center_ = (low + high) * 0.5f;
-    meters_per_unit_ = size_ > 10.0f ? 0.01f : 1.0f; // rigs over 10 units tall are in centimeters
-    add_look_goal();
-}
-
-// A look-at goal on the head (or the neck), turning from the model's estimated forward.
-void Player::add_look_goal() {
-    const anim::Skeleton& skeleton = model_.asset.skeleton;
-    std::optional<anim::JointIndex> head = joint_containing(skeleton, "head");
-    if (!head) {
-        head = joint_containing(skeleton, "neck");
-    }
-    std::vector<math::Transform> rest(skeleton.joint_count());
-    anim::to_model(skeleton, anim::Pose{skeleton}, rest);
-    facing_ = estimate_facing(skeleton, rest, head, size_);
-    if (!head) {
-        return;
-    }
-    anim::Result<anim::LookAtGoal> goal = anim::look_at_goal(skeleton, skeleton.name(*head), facing_);
-    if (goal) {
-        goal->target.max_angle = math::radians(75.0f);
-        look_joint_ = *head;
-        look_goal_ = animator_.goals().add(*std::move(goal));
-        animator_.goals().set_enabled(*look_goal_, false);
-    }
-}
-
-// The target circles the head at its height, starting 60 degrees to the side (so the turn shows at once).
-void Player::update_look_goal() {
-    if (!look_goal_) {
-        return;
-    }
-    animator_.goals().set_enabled(*look_goal_, controls_.look_at);
-    const float angle = math::radians(60.0f) + 0.9f * clock_;
-    const math::Vec3 side = math::cross(math::axis::y, facing_);
-    const math::Vec3 head = model_matrices_[look_joint_].columns[3].xyz();
-    look_target_ = head + (facing_ * std::cos(angle) + side * std::sin(angle)) * (0.6f * size_);
-    animator_.goals().look_at(*look_goal_).target = look_target_;
-}
-
-const anim::Clip* Player::current_clip() const noexcept {
-    return model_.asset.clips.empty() ? nullptr : &model_.asset.clips[clip_];
-}
-
-void Player::play(std::size_t clip, std::optional<std::size_t> blend_clip) {
-    clip_ = clip;
-    blend_clip_ = blend_clip;
-    rebuild();
-}
-
-void Player::set_sync(bool sync) {
-    sync_ = sync;
-    rebuild();
-}
-
-void Player::set_loop(bool loop) {
-    loop_ = loop;
-    rebuild();
-}
-
-float Player::time() const noexcept {
-    return animator_.state() != nullptr ? animator_.state()->clip_time(0) : 0.0f;
-}
-
-void Player::set_time(float seconds) noexcept {
-    if (anim::ProgramState* state = animator_.state()) {
-        state->set_clip_time(0, seconds);
-    }
-}
-
-float Player::cycle() const noexcept {
-    return animator_.state() != nullptr ? animator_.state()->cycle(0) : 0.0f;
-}
-
-void Player::set_cycle(float cycle) noexcept {
-    if (anim::ProgramState* state = animator_.state()) {
-        state->set_cycle(0, cycle);
-    }
 }
 
 void Player::update(float seconds) {
     const auto start = std::chrono::steady_clock::now();
-    animator_.set_halflife(controls_.smooth_switches ? controls_.halflife : 1e-3f);
-    animator_.set_playback_rate(controls_.playing ? controls_.speed : 0.0f);
-    animator_.set("blend", controls_.blend_weight);
-    update_look_goal();
-    animator_.update(seconds);
-    pose_ = animator_.pose();
+    if (look_at_) {
+        look_at_->update(playback_.goals(), controls_.look_at, clock_, model_matrices_);
+    }
+    playback_.update(seconds, {.blend_weight = controls_.blend_weight,
+                               .halflife = controls_.smooth_switches ? controls_.halflife : 1e-3f,
+                               .rate = controls_.playing ? controls_.speed : 0.0f});
+    pose_ = playback_.pose();
     for (float& stiffness : pose_.stiffness()) {
         stiffness *= controls_.stiffness_scale;
     }
-    if (character_) {
-        update_physics(seconds);
+    if (physics_) {
+        placed_ = physics_->update(pose_, seconds);
     }
     anim::to_model_matrices(model_.asset.skeleton, pose_, model_matrices_);
     skin_matrices(model_.asset.skins[0], model_matrices_, placed_, joint_matrices_);
@@ -147,77 +73,54 @@ void Player::update(float seconds) {
     evaluate_microseconds_ = 0.95 * evaluate_microseconds_ + 0.05 * elapsed.count();
 
     clock_ += seconds;
-    update_event_log();
+    event_log_.record(playback_.events(), model_.asset.skeleton, clock_);
     update_lines();
 }
 
-// The motion: the current clip, optionally blended with a second one by the "blend" parameter; played by the
-// animator, which fades from the previous motion.
-void Player::rebuild() {
-    const std::vector<anim::Clip>& clips = model_.asset.clips;
-    if (clips.empty()) {
-        return;
-    }
-    anim::MotionBuilder m{model_.asset.skeleton};
-    const anim::ClipOptions options{.wrap = loop_ ? anim::Wrap::Loop : anim::Wrap::Clamp};
-    anim::Motion motion = m.clip(clips[clip_], options);
-    if (blend_clip_) { // a 1D blend space over the "blend" parameter: the clip at 0, the other clip at 1
-        const anim::ParamId weight = m.param("blend", controls_.blend_weight);
-        motion = m.blend_space(weight, {{0.0f, motion}, {1.0f, m.clip(clips[*blend_clip_], options)}}, {.sync = sync_});
-    }
-    anim::Result<anim::Program> compiled = m.compile(motion);
-    if (!compiled) {
-        return; // cannot happen with clips imported for this skeleton; the previous motion keeps playing
-    }
-    auto next = std::make_unique<anim::Program>(*std::move(compiled));
-    static_cast<void>(animator_.play(*next)); // same skeleton: cannot fail
-    program_ = std::move(next);               // the previous program is no longer referenced
-}
-
-// The clip that dominates the pose, and its time (for showing contacts).
-std::pair<const anim::Clip*, float> Player::dominant_clip() const noexcept {
-    const anim::ProgramState* state = animator_.state();
-    if (blend_clip_ && state != nullptr && controls_.blend_weight > 0.5f) {
-        return {&model_.asset.clips[*blend_clip_], state->clip_time(1)};
-    }
-    return {current_clip(), time()};
-}
-
-void Player::update_event_log() {
-    for (const anim::CharacterEvent& event : animator_.events()) {
-        if (const auto* landed = std::get_if<anim::ContactBegan>(&event.what)) {
-            event_log_.push_back(std::format("{:7.2f} s  {} lands", clock_, model_.asset.skeleton.name(landed->joint)));
-        } else if (const auto* crossed = std::get_if<anim::ClipEventCrossed>(&event.what)) {
-            event_log_.push_back(std::format("{:7.2f} s  event '{}'", clock_, crossed->name));
-        }
-    }
-    if (event_log_.size() > k_event_log_size) {
-        event_log_.erase(event_log_.begin(), event_log_.end() - k_event_log_size);
+void Player::start_physics() {
+    physics_.reset(); // a restart: the old world goes first
+    std::optional<PhysicsMode> started = PhysicsMode::start(
+        model_.asset.skeleton, pose_, {.size = size_, .meters_per_unit = meters_per_unit_, .facing = facing_});
+    if (started) { // otherwise the model cannot react physically (no pelvis)
+        physics_.emplace(*std::move(started));
     }
 }
 
-// Bones from each joint to its parent, colored by stiffness: orange holds the pose, blue is limp; a foot's bone is
-// green while it is in contact.
+void Player::stop_physics() noexcept {
+    physics_.reset();
+    placed_ = {};
+}
+
+// At the top of the body: the head when there is one.
+void Player::hit(float speed) {
+    if (physics_) {
+        const auto last = static_cast<anim::JointIndex>(model_.asset.skeleton.joint_count() - 1);
+        physics_->hit(look_at_ ? look_at_->joint() : last, speed);
+    }
+}
+
+void Player::knock_down() noexcept {
+    hit(2.0f);
+}
+
+void Player::get_up() noexcept {
+    if (physics_) {
+        physics_->get_up();
+    }
+}
+
 void Player::update_lines() {
-    const anim::Skeleton& skeleton = model_.asset.skeleton;
-    const auto [contact_clip, contact_time] = dominant_clip();
     lines_.clear();
-    for (anim::JointIndex joint = 0; joint < skeleton.joint_count(); ++joint) {
-        const anim::JointIndex parent = skeleton.parent(joint);
-        if (parent == anim::k_no_parent) {
-            continue;
-        }
-        const bool planted = contact_clip != nullptr && contact_clip->in_contact(joint, contact_time);
-        const math::Vec4 color = planted ? k_planted : math::lerp(k_limp, k_stiff, pose_.stiffness()[joint]);
-        lines_.push_back({math::transform_point(placed_, model_matrices_[parent].columns[3].xyz()), color});
-        lines_.push_back({math::transform_point(placed_, model_matrices_[joint].columns[3].xyz()), color});
-    }
-    if (look_goal_ && controls_.look_at) { // the target: a small cross
-        const float arm = 0.05f * size_;
-        for (const math::Vec3 axis : {math::axis::x, math::axis::y, math::axis::z}) {
-            lines_.push_back({math::transform_point(placed_, look_target_ - axis * arm), k_target});
-            lines_.push_back({math::transform_point(placed_, look_target_ + axis * arm), k_target});
-        }
+    const auto [contact_clip, contact_time] = playback_.dominant_clip();
+    add_skeleton_lines({.skeleton = model_.asset.skeleton,
+                        .model = model_matrices_,
+                        .stiffness = pose_.stiffness(),
+                        .contact_clip = contact_clip,
+                        .contact_time = contact_time,
+                        .placed = placed_},
+                       lines_);
+    if (look_at_ && controls_.look_at) {
+        add_target_lines(look_at_->target(), 0.05f * size_, placed_, lines_);
     }
 }
 

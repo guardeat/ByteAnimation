@@ -6,10 +6,10 @@
 #include "follow_camera.hpp"
 #include "fox.hpp"
 #include "hunter.hpp"
-#include "scene_pass.hpp"
 #include "species.hpp"
 
 #include <bytee/anim/jolt_world.hpp>
+#include <bytee/samples/scene_pass.hpp>
 
 #include <cstddef>
 #include <filesystem>

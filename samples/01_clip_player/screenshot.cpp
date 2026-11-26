@@ -1,9 +1,9 @@
 #include "screenshot.hpp"
 
-#include "gpu.hpp"
 #include "ppm.hpp"
 
 #include <bytee/render/graph/render_graph.hpp>
+#include <bytee/samples/gpu.hpp>
 
 #include <cstddef>
 #include <optional>

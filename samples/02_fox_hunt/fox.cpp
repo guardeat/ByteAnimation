@@ -1,8 +1,7 @@
 #include "fox.hpp"
 
-#include "skinning.hpp"
-
 #include <bytee/math/scalar.hpp>
+#include <bytee/samples/skinning.hpp>
 
 #include <algorithm>
 #include <cmath>

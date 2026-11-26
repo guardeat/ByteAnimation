@@ -71,12 +71,13 @@ bytee_anim_add_shaders(bytee_anim_sample_imgui SOURCES "${byterender_common}/sha
                                                        "${byterender_common}/shaders/imgui.frag")
 bytee_anim_configure_target(bytee_anim_sample_imgui)
 
-# Shared by the samples: GPU setup, ImGui, character models (glTF meshes), model facts, skinning, the scene renderer
-# and offscreen screenshots.
-add_library(bytee_anim_sample_common STATIC common/character_model.cpp common/gpu.cpp common/model_info.cpp
-                                            common/offscreen.cpp common/scene_pass.cpp)
-target_include_directories(bytee_anim_sample_common PUBLIC common)
-target_link_libraries(bytee_anim_sample_common PUBLIC bytee_anim_sample_window bytee::render_graph bytee_imgui
+# Shared by the samples (headers under <bytee/samples/...>): the windowed app and its frame loop, GPU setup, ImGui,
+# character models (glTF meshes), model facts, skinning, the scene renderer and offscreen screenshots.
+add_library(bytee_anim_sample_common STATIC common/src/app.cpp common/src/character_model.cpp common/src/command_line.cpp common/src/gpu.cpp
+                                            common/src/model_info.cpp common/src/offscreen.cpp
+                                            common/src/scene_pass.cpp)
+target_include_directories(bytee_anim_sample_common PUBLIC common/include)
+target_link_libraries(bytee_anim_sample_common PUBLIC bytee_anim_sample_window bytee_anim_sample_imgui bytee::render_graph bytee_imgui
                                                       bytee::anim_importer PRIVATE bytee_anim_cgltf)
 bytee_anim_add_shaders(bytee_anim_sample_common SOURCES common/shaders/skinned.vert common/shaders/skinned.frag
                                                         common/shaders/ground.vert common/shaders/ground.frag

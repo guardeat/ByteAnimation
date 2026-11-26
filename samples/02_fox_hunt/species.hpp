@@ -3,12 +3,11 @@
 // A species: one character model loaded once and shared by every instance of it (the hunter, every fox), with what
 // the game derives from it: its scale to meters, its forward, its ragdoll and its clips by name.
 
-#include "character_model.hpp"
-#include "scene_pass.hpp"
-
 #include <bytee/anim/clip.hpp>
 #include <bytee/anim/ragdoll.hpp>
 #include <bytee/math/transform.hpp>
+#include <bytee/samples/character_model.hpp>
+#include <bytee/samples/scene_pass.hpp>
 
 #include <filesystem>
 #include <optional>

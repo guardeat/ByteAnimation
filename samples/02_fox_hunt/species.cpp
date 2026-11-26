@@ -1,8 +1,7 @@
 #include "species.hpp"
 
-#include "model_info.hpp"
-
 #include <bytee/anim/pose.hpp>
+#include <bytee/samples/model_info.hpp>
 
 #include <cmath>
 #include <utility>

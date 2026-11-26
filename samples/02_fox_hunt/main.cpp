@@ -8,74 +8,33 @@
 // This file: options, setup, input and the frame loop. The game lives in Game (game.hpp).
 
 #include "game.hpp"
-#include "gpu.hpp"
 #include "hud.hpp"
-#include "imgui_pass.hpp"
-#include "imgui_session.hpp"
-#include "offscreen.hpp"
-#include "sample_window.hpp"
-#include "scene_pass.hpp"
 
 #include <bytee/core/log.hpp>
-#include <bytee/render/graph/render_graph.hpp>
+#include <bytee/samples/app.hpp>
+#include <bytee/samples/command_line.hpp>
+#include <bytee/samples/gpu.hpp>
+#include <bytee/samples/offscreen.hpp>
+#include <bytee/samples/scene_pass.hpp>
 
-#include <algorithm>
-#include <charconv>
-#include <chrono>
 #include <cstdint>
-#include <cstdlib>
+#include <expected>
 #include <imgui.h>
 #include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 
 namespace core = bytee::core;
 namespace math = bytee::math;
-namespace render = bytee::render;
-namespace rhi = bytee::render::rhi;
 namespace samples = bytee::samples;
 
 namespace {
 
-constexpr uint32_t k_frames_in_flight = 2;
 constexpr float k_frame = 1.0f / 60.0f;
 constexpr float k_mouse_turn = 0.0025f; // radians per screen point
 
-struct Options {
-    std::optional<uint64_t> max_frames;
-    std::optional<std::string> screenshot;
-    float time = 6.0f; // seconds the autopilot plays before a screenshot
-};
-
-std::optional<Options> parse_options(int argc, char** argv, core::Logger& logger) {
-    Options options;
-    for (int i = 1; i < argc; ++i) {
-        const std::string_view name{argv[i]};
-        if (i + 1 >= argc) {
-            logger.error("unknown or incomplete option '{}'", name);
-            return std::nullopt;
-        }
-        const std::string_view value{argv[++i]};
-        if (name == "--frames") {
-            uint64_t frames = 0;
-            if (std::from_chars(value.data(), value.data() + value.size(), frames).ec != std::errc{}) {
-                logger.error("--frames needs a count, not '{}'", value);
-                return std::nullopt;
-            }
-            options.max_frames = frames;
-        } else if (name == "--screenshot") {
-            options.screenshot = std::string{value};
-        } else if (name == "--time") {
-            options.time = std::strtof(std::string{value}.c_str(), nullptr);
-        } else {
-            logger.error("unknown option '{}'", name);
-            return std::nullopt;
-        }
-    }
-    return options;
-}
+constexpr float k_screenshot_time = 6.0f; // seconds the autopilot plays before a screenshot (--time)
 
 // The player's input this frame. Clicking captures the mouse (that click does not shoot); Escape frees it.
 class InputReader {
@@ -147,113 +106,49 @@ int screenshot(const std::string& path, float seconds, core::Logger& logger) {
     return 0;
 }
 
-core::Result<void> render_frame(rhi::Device& device, rhi::Swapchain& swapchain, render::RenderGraph& graph,
-                                samples::ScenePass& scene, samples::ImGuiPass& hud, rhi::SwapchainFrame frame) {
-    graph.reset();
-    const render::TextureRef backbuffer = graph.import_texture(
-        "backbuffer", frame.texture, {.before = rhi::ResourceState::Undefined, .after = rhi::ResourceState::Present});
-    scene.set_target(backbuffer);
-    graph.add_pass("Scene", scene);
-    hud.set_target(backbuffer);
-    graph.add_pass("HUD", hud);
-    core::Result<rhi::CommandList> commands = graph.record();
-    if (!commands) {
-        return std::move(commands).error();
-    }
-    BYTEE_TRY(device.present(swapchain, std::move(*commands)));
-    return {};
-}
-
 } // namespace
 
 int main(int argc, char** argv) {
     core::ConsoleLogSink sink;
     core::Logger logger{sink, core::LogLevel::Info};
-    const std::optional<Options> options = parse_options(argc, argv, logger);
+    std::expected<samples::CommonOptions, std::string> options =
+        samples::CommandLine::parse(argc, argv).and_then(samples::common_options);
     if (!options) {
+        logger.error("{}", options.error());
         return 1;
     }
     if (options->screenshot) {
-        return screenshot(*options->screenshot, options->time, logger);
+        return screenshot(*options->screenshot, options->time.value_or(k_screenshot_time), logger);
     }
 
-    core::Result<samples::SampleWindow> window =
-        samples::create_sample_window("ByteAnimation — Fox Hunt", {.width = 1280, .height = 800});
-    if (!window) {
-        logger.error("{}", window.error().message());
+    std::unique_ptr<samples::App> app = samples::App::create({.title = "ByteAnimation — Fox Hunt"}, logger);
+    if (!app) {
         return 1;
     }
-    std::optional<samples::Gpu> gpu = samples::create_gpu(logger);
-    if (!gpu) {
-        return 1;
-    }
-    rhi::Device& device = gpu->device;
-    core::Result<rhi::Swapchain> swapchain = device.create_swapchain(
-        {.window = window->native(), .extent = window->framebuffer_extent(), .frames_in_flight = k_frames_in_flight});
-    if (!swapchain) {
-        logger.error("cannot create a swapchain: {}", swapchain.error().message());
-        return 1;
-    }
-    const samples::ImGuiSession imgui_session{*window};
-    core::Result<samples::ScenePass> scene =
-        samples::create_scene_pass(device, swapchain->format(), k_frames_in_flight);
-    core::Result<samples::ImGuiPass> hud = samples::create_imgui_pass(device, swapchain->format(), k_frames_in_flight);
-    if (!scene || !hud) {
-        logger.error("cannot create the passes: {}", (!scene ? scene.error() : hud.error()).message());
-        return 1;
-    }
-    bytee::anim::Result<std::unique_ptr<samples::Game>> game = samples::Game::create(BYTEE_ANIM_SAMPLE_ASSETS, *scene);
+    bytee::anim::Result<std::unique_ptr<samples::Game>> game =
+        samples::Game::create(BYTEE_ANIM_SAMPLE_ASSETS, app->scene());
     if (!game) {
         logger.error("{}", game.error().message);
         return 1;
     }
-    render::RenderGraph graph{device};
     InputReader input_reader;
-    logger.info("Fox Hunt on {} at {}x{}", device.adapter().name, swapchain->extent().width,
-                swapchain->extent().height);
-
-    using Clock = std::chrono::steady_clock;
-    Clock::time_point last_time = Clock::now();
-    uint64_t frames = 0;
-    while (!window->should_close() && (!options->max_frames || frames < *options->max_frames)) {
-        window->poll_events();
-        const Clock::time_point now = Clock::now();
-        const float seconds = std::min(std::chrono::duration<float>(now - last_time).count(), 0.1f);
-        last_time = now;
-
-        swapchain->resize(window->framebuffer_extent()); // no-op unless the size changed
-        core::Result<rhi::SwapchainFrame> frame = swapchain->acquire();
-        if (!frame) {
-            logger.error("acquire failed: {}", frame.error().message());
-            return 1;
-        }
-        if (!frame->is_valid()) {
-            window->wait_events(); // minimized: sleep until something happens instead of spinning
-            continue;
-        }
-
-        imgui_session.new_frame();
-        const samples::GameInput input = options->max_frames ? (*game)->autopilot() : input_reader.read(*window);
-        (*game)->update(input, seconds);
-        samples::build_hud((*game)->stats(), window->is_cursor_captured());
-        ImGui::Render();
-
-        const core::Extent2D extent = swapchain->extent();
-        (*game)->submit(*scene, static_cast<float>(extent.width) / static_cast<float>(extent.height));
-        if (auto rendered = render_frame(device, *swapchain, graph, *scene, *hud, *frame); !rendered) {
-            logger.error("frame failed: {}", rendered.error().message());
-            return 1;
-        }
-        ++frames;
-    }
-    if (auto idle = device.wait_idle(); !idle) {
-        logger.error("{}", idle.error().message());
-        return 1;
+    const int exit_code =
+        app->run({.update = [&](float seconds) -> core::Result<void> {
+                      const samples::GameInput input =
+                          options->max_frames ? (*game)->autopilot() : input_reader.read(app->window());
+                      (*game)->update(input, seconds);
+                      return {};
+                  },
+                  .build_ui = [&] { samples::build_hud((*game)->stats(), app->window().is_cursor_captured()); },
+                  .submit = [&](samples::ScenePass& scene, float aspect) { (*game)->submit(scene, aspect); }},
+                 options->max_frames);
+    if (exit_code != 0) {
+        return exit_code;
     }
     const samples::GameStats& stats = (*game)->stats();
     logger.info("presented {} frames, {} foxes in {} shots; worst update {:.2f} ms (animation {:.2f}, physics {:.2f}, "
                 "spawning {:.2f})",
-                frames, stats.kills, stats.shots, stats.worst.total(), stats.worst.animation, stats.worst.physics,
-                stats.worst.spawning);
+                app->frames(), stats.kills, stats.shots, stats.worst.total(), stats.worst.animation,
+                stats.worst.physics, stats.worst.spawning);
     return 0;
 }

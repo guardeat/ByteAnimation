@@ -467,10 +467,14 @@ Two layers — a translation layer between animation and physics engines:
   ByteRender itself is not modified and depends on neither ByteMath nor ByteAnimation.
 
 ## 14. Samples
-- `samples/common` (`bytee_anim_sample_common`): GPU setup, ImGui session, character models (glTF meshes via cgltf),
-  model facts (`joint_containing`, `estimate_facing`), skin matrices, `ScenePass` (ground, any number of skinned
-  meshes — rigid props are one-joint skins — and lines; draw data copied per frame into buffers sized once), offscreen
-  PPM screenshots. Shaders in `samples/common/shaders`.
+- `samples/common` (`bytee_anim_sample_common`, headers under `<bytee/samples/...>` so they never clash with
+  ByteRender's own `samples/common` headers): `App` (window, GPU, swapchain, ImGui, the scene and HUD passes, the
+  render graph and the frame loop; a sample supplies `update` / `build_ui` / `submit` callbacks), `CommandLine` (declared
+  options, flags and positional arguments; unknown options are errors; the common `--frames`, `--screenshot`,
+  `--time`), GPU setup, ImGui session, character models (glTF meshes via cgltf), model facts (`joint_containing`,
+  `estimate_facing`), skin matrices, `ScenePass` (ground, any number of skinned meshes — rigid props are one-joint
+  skins — and lines; draw data copied per frame into buffers sized once), offscreen PPM screenshots. Shaders in
+  `samples/common/shaders`. Cameras stay in their samples (each has one: orbit, follow).
 - `02_fox_hunt [--frames N] | --screenshot out.ppm [--time s]`: a small third-person game. The hunter (CesiumMan)
   walks with WASD, aims with the mouse and holds a gun out along the aim (two-bone IK); foxes survey, wander and flee
   (their clips, inertialized switches); a shot fox drops as a ragdoll (a `PhysicalCharacter` in a `JoltWorld`, knocked down, limp so it sleeps).
@@ -487,7 +491,9 @@ Two layers — a translation layer between animation and physics engines:
   screenshot that long after a knock-down, `--stiffness s` sets the motor strength)
   — all driven by an `anim::Character`,
   play / pause / loop / speed, a timeline to scrub, and a stiffness
-  scale (the ragdoll's motor strength). Orbit camera.
+  scale (the ragdoll's motor strength). Orbit camera. `Player` composes `ClipPlayback` (the program built from the
+  chosen clips, the timeline), `LookAt`, `PhysicsMode` (its own `JoltWorld` + `PhysicalCharacter`), an `EventLog`
+  and the skeleton lines.
   `--frames N` exits after N frames and also switches model and clip on the way (automated runs).
 - `01_clip_player [model.glb] --screenshot out.ppm [--time t]`: no window; renders one frame offscreen and writes
   it (visual checks in automated runs).

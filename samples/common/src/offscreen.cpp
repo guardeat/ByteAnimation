@@ -1,8 +1,7 @@
-#include "offscreen.hpp"
-
 #include "ppm.hpp"
 
 #include <bytee/render/graph/render_graph.hpp>
+#include <bytee/samples/offscreen.hpp>
 
 #include <cstddef>
 #include <vector>

@@ -1,6 +1,5 @@
-#include "gpu.hpp"
-
 #include <bytee/render/rhi/instance_factory.hpp>
+#include <bytee/samples/gpu.hpp>
 
 #include <utility>
 

@@ -3,11 +3,10 @@
 // Renders a filled ScenePass into an image without a window, and writes it as a PPM file (screenshots for automated
 // visual checks).
 
-#include "scene_pass.hpp"
-
 #include <bytee/core/result.hpp>
 #include <bytee/core/types.hpp>
 #include <bytee/render/rhi/device.hpp>
+#include <bytee/samples/scene_pass.hpp>
 
 #include <string>
 

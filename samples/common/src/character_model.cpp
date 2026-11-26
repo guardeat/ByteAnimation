@@ -1,4 +1,4 @@
-#include "character_model.hpp"
+#include <bytee/samples/character_model.hpp>
 
 #include <cgltf.h>
 #include <memory>

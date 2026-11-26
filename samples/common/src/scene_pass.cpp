@@ -1,11 +1,11 @@
-#include "scene_pass.hpp"
-
 #include "ground.frag.hpp"
 #include "ground.vert.hpp"
 #include "lines.frag.hpp"
 #include "lines.vert.hpp"
 #include "skinned.frag.hpp"
 #include "skinned.vert.hpp"
+
+#include <bytee/samples/scene_pass.hpp>
 
 #include <algorithm>
 #include <array>

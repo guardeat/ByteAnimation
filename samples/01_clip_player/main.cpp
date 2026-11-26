@@ -7,39 +7,28 @@
 //
 // This file: setup and the frame loop. The animation lives in Player (player.hpp), the panel in player_ui.hpp.
 
-#include "character_model.hpp"
-#include "gpu.hpp"
-#include "imgui_pass.hpp"
-#include "imgui_session.hpp"
 #include "options.hpp"
 #include "orbit_camera.hpp"
 #include "player.hpp"
 #include "player_ui.hpp"
-#include "sample_window.hpp"
-#include "scene_pass.hpp"
 #include "screenshot.hpp"
 
 #include <bytee/core/log.hpp>
-#include <bytee/render/graph/render_graph.hpp>
+#include <bytee/samples/app.hpp>
+#include <bytee/samples/character_model.hpp>
+#include <bytee/samples/scene_pass.hpp>
 
-#include <algorithm>
-#include <chrono>
 #include <cstdint>
 #include <expected>
-#include <imgui.h>
 #include <optional>
 #include <string>
 #include <utility>
 
 namespace anim = bytee::anim;
 namespace core = bytee::core;
-namespace render = bytee::render;
-namespace rhi = bytee::render::rhi;
 namespace samples = bytee::samples;
 
 namespace {
-
-constexpr uint32_t k_frames_in_flight = 2;
 
 // Automated runs orbit, show the second model a third of the way in, turn on the look-at goal halfway, blend the last
 // clip with the first (synced) two thirds of the way in, and knock the character down five sixths of the way.
@@ -63,20 +52,43 @@ std::optional<std::size_t> automate(samples::Player& player, samples::OrbitCamer
     return std::nullopt;
 }
 
-core::Result<void> render_frame(rhi::Device& device, rhi::Swapchain& swapchain, render::RenderGraph& graph,
-                                samples::ScenePass& scene, samples::ImGuiPass& hud, rhi::SwapchainFrame frame) {
-    graph.reset();
-    const render::TextureRef backbuffer = graph.import_texture(
-        "backbuffer", frame.texture, {.before = rhi::ResourceState::Undefined, .after = rhi::ResourceState::Present});
-    scene.set_target(backbuffer);
-    graph.add_pass("Scene", scene);
-    hud.set_target(backbuffer);
-    graph.add_pass("HUD", hud);
-    core::Result<rhi::CommandList> commands = graph.record();
-    if (!commands) {
-        return std::move(commands).error();
+core::Result<samples::MeshId> upload(samples::ScenePass& scene, const samples::Player& player) {
+    core::Result<samples::MeshId> mesh = scene.add_mesh(player.model().vertices, player.model().indices);
+    if (!mesh) {
+        return core::make_error(mesh.error().code(), "cannot upload '{}': {}", player.model().name,
+                                mesh.error().message());
     }
-    BYTEE_TRY(device.present(swapchain, std::move(*commands)));
+    return mesh;
+}
+
+// What the window shows: the player, its mesh and the camera. Switching models replaces all three. The player refers
+// to itself (it cannot move), so a switch rebuilds it in place.
+struct Viewer {
+    std::optional<samples::Player> player;
+    samples::MeshId mesh;
+    samples::OrbitCamera camera;
+    std::size_t model = 0; // index into Options::models
+};
+
+// Loads another model in place of the current one. A model that does not load is logged and skipped.
+core::Result<void> switch_model(Viewer& viewer, samples::App& app, const samples::ModelChoice& entry, std::size_t index,
+                                core::Logger& logger) {
+    anim::Result<samples::CharacterModel> next = samples::load_character_model(entry.path);
+    if (!next) {
+        logger.error("{}", next.error().message);
+        return {};
+    }
+    BYTEE_TRY(app.device().wait_idle()); // the GPU may still read the old model's buffers
+    viewer.player.emplace(*std::move(next));
+    app.scene().clear_meshes();
+    core::Result<samples::MeshId> mesh = upload(app.scene(), *viewer.player);
+    if (!mesh) {
+        return std::move(mesh).error();
+    }
+    viewer.mesh = *mesh;
+    viewer.model = index;
+    viewer.camera.frame(viewer.player->center(), viewer.player->size());
+    logger.info("showing '{}'", viewer.player->model().name);
     return {};
 }
 
@@ -90,13 +102,14 @@ int main(int argc, char** argv) {
         logger.error("{}", options.error());
         return 1;
     }
-    std::size_t current_model = 0;
     anim::Result<samples::CharacterModel> loaded = samples::load_character_model(options->models[0].path);
     if (!loaded) {
         logger.error("{}", loaded.error().message);
         return 1;
     }
-    std::optional<samples::Player> player{std::in_place, *std::move(loaded)};
+    Viewer viewer;
+    std::optional<samples::Player>& player = viewer.player;
+    player.emplace(*std::move(loaded));
 
     player->controls().look_at = options->look_at;
     player->controls().stiffness_scale = options->stiffness.value_or(1.0f);
@@ -116,114 +129,47 @@ int main(int argc, char** argv) {
         return samples::render_screenshot(*player, *options->screenshot, logger);
     }
 
-    core::Result<samples::SampleWindow> window =
-        samples::create_sample_window("ByteAnimation — 01_clip_player", {.width = 1280, .height = 800});
-    if (!window) {
-        logger.error("{}", window.error().message());
+    std::unique_ptr<samples::App> app = samples::App::create({.title = "ByteAnimation — 01_clip_player"}, logger);
+    if (!app) {
         return 1;
     }
-    std::optional<samples::Gpu> gpu = samples::create_gpu(logger);
-    if (!gpu) {
-        return 1;
-    }
-    rhi::Device& device = gpu->device;
-    core::Result<rhi::Swapchain> swapchain = device.create_swapchain(
-        {.window = window->native(), .extent = window->framebuffer_extent(), .frames_in_flight = k_frames_in_flight});
-    if (!swapchain) {
-        logger.error("cannot create a swapchain: {}", swapchain.error().message());
-        return 1;
-    }
-
-    const samples::ImGuiSession imgui_session{*window};
-    core::Result<samples::ScenePass> scene =
-        samples::create_scene_pass(device, swapchain->format(), k_frames_in_flight);
-    core::Result<samples::ImGuiPass> hud = samples::create_imgui_pass(device, swapchain->format(), k_frames_in_flight);
-    if (!scene || !hud) {
-        logger.error("cannot create the passes: {}", (!scene ? scene.error() : hud.error()).message());
-        return 1;
-    }
-    core::Result<samples::MeshId> mesh = scene->add_mesh(player->model().vertices, player->model().indices);
+    core::Result<samples::MeshId> mesh = upload(app->scene(), *player);
     if (!mesh) {
-        logger.error("cannot upload '{}': {}", player->model().name, mesh.error().message());
+        logger.error("{}", mesh.error().message());
         return 1;
     }
-    render::RenderGraph graph{device};
-    samples::OrbitCamera camera;
-    camera.frame(player->center(), player->size());
+    viewer.mesh = *mesh;
+    viewer.camera.frame(player->center(), player->size());
     samples::OrbitControls camera_controls;
-    logger.info("rendering '{}' on {} at {}x{}", player->model().name, device.adapter().name, swapchain->extent().width,
-                swapchain->extent().height);
+    std::optional<std::size_t> switch_to; // picked in the panel or by automation, applied at the next update
 
-    using Clock = std::chrono::steady_clock;
-    Clock::time_point last_time = Clock::now();
-    uint64_t frames = 0;
-    while (!window->should_close() && (!options->max_frames || frames < *options->max_frames)) {
-        window->poll_events();
-        const Clock::time_point now = Clock::now();
-        const float seconds = std::min(std::chrono::duration<float>(now - last_time).count(), 0.1f);
-        last_time = now;
-
-        camera_controls.update(camera, *window, seconds, player->size());
-        std::optional<std::size_t> switch_to;
-        if (options->max_frames) {
-            switch_to = automate(*player, camera, frames, *options->max_frames, options->models.size());
-        }
-        player->update(seconds);
-
-        swapchain->resize(window->framebuffer_extent()); // no-op unless the size changed
-        core::Result<rhi::SwapchainFrame> frame = swapchain->acquire();
-        if (!frame) {
-            logger.error("acquire failed: {}", frame.error().message());
-            return 1;
-        }
-        if (!frame->is_valid()) {
-            window->wait_events(); // minimized: sleep until something happens instead of spinning
-            continue;
-        }
-
-        imgui_session.new_frame();
-        if (const std::optional<std::size_t> picked =
-                samples::build_player_ui(*player, options->models, current_model)) {
-            switch_to = picked;
-        }
-        ImGui::Render();
-
-        const core::Extent2D extent = swapchain->extent();
-        samples::show_player(*scene, *mesh, *player, camera,
-                             static_cast<float>(extent.width) / static_cast<float>(extent.height));
-        if (auto rendered = render_frame(device, *swapchain, graph, *scene, *hud, *frame); !rendered) {
-            logger.error("frame failed: {}", rendered.error().message());
-            return 1;
-        }
-        ++frames;
-
-        if (switch_to) {
-            anim::Result<samples::CharacterModel> next =
-                samples::load_character_model(options->models[*switch_to].path);
-            if (!next) {
-                logger.error("{}", next.error().message);
-                continue;
-            }
-            if (auto idle = device.wait_idle(); !idle) { // the GPU may still read the old model's buffers
-                logger.error("{}", idle.error().message());
-                return 1;
-            }
-            player.emplace(*std::move(next));
-            scene->clear_meshes();
-            mesh = scene->add_mesh(player->model().vertices, player->model().indices);
-            if (!mesh) {
-                logger.error("cannot upload '{}': {}", player->model().name, mesh.error().message());
-                return 1;
-            }
-            current_model = *switch_to;
-            camera.frame(player->center(), player->size());
-            logger.info("showing '{}'", player->model().name);
-        }
+    const int exit_code = app->run(
+        {.update = [&](float seconds) -> core::Result<void> {
+             if (switch_to) {
+                 BYTEE_TRY(switch_model(viewer, *app, options->models[*switch_to], *switch_to, logger));
+                 switch_to.reset();
+             }
+             camera_controls.update(viewer.camera, app->window(), seconds, player->size());
+             if (options->max_frames) {
+                 switch_to =
+                     automate(*player, viewer.camera, app->frames(), *options->max_frames, options->models.size());
+             }
+             player->update(seconds);
+             return {};
+         },
+         .build_ui =
+             [&] {
+                 if (const std::optional<std::size_t> picked =
+                         samples::build_player_ui(*player, options->models, viewer.model)) {
+                     switch_to = picked;
+                 }
+             },
+         .submit = [&](samples::ScenePass& scene,
+                       float aspect) { samples::show_player(scene, viewer.mesh, *player, viewer.camera, aspect); }},
+        options->max_frames);
+    if (exit_code != 0) {
+        return exit_code;
     }
-    if (auto idle = device.wait_idle(); !idle) {
-        logger.error("{}", idle.error().message());
-        return 1;
-    }
-    logger.info("presented {} frames", frames);
+    logger.info("presented {} frames", app->frames());
     return 0;
 }

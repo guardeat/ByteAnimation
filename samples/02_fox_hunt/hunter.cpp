@@ -1,9 +1,8 @@
 #include "hunter.hpp"
 
-#include "model_info.hpp"
-#include "skinning.hpp"
-
 #include <bytee/anim/goals.hpp>
+#include <bytee/samples/model_info.hpp>
+#include <bytee/samples/skinning.hpp>
 
 #include <algorithm>
 #include <cmath>
