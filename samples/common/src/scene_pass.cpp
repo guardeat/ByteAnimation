@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace bytee::samples {
@@ -53,6 +55,31 @@ MeshData make_box(math::Vec3 half_extents) {
         }
         for (const uint32_t index : {0u, 1u, 2u, 0u, 2u, 3u}) {
             mesh.indices.push_back(base + index);
+        }
+    }
+    return mesh;
+}
+
+MeshData make_sphere(float radius, uint32_t rings, uint32_t segments) {
+    MeshData mesh;
+    for (uint32_t ring = 0; ring <= rings; ++ring) {
+        const float polar = std::numbers::pi_v<float> * static_cast<float>(ring) / static_cast<float>(rings);
+        for (uint32_t segment = 0; segment <= segments; ++segment) {
+            const float azimuth =
+                2.0f * std::numbers::pi_v<float> * static_cast<float>(segment) / static_cast<float>(segments);
+            const math::Vec3 direction{std::sin(polar) * std::cos(azimuth), std::cos(polar),
+                                       std::sin(polar) * std::sin(azimuth)};
+            mesh.vertices.push_back({.position = direction * radius, .weights = {1, 0, 0, 0}});
+        }
+    }
+    const uint32_t row = segments + 1;
+    for (uint32_t ring = 0; ring < rings; ++ring) {
+        for (uint32_t segment = 0; segment < segments; ++segment) {
+            const uint32_t a = ring * row + segment;
+            const uint32_t b = a + row;
+            for (const uint32_t index : {a, a + 1, b, a + 1, b + 1, b}) { // counter-clockwise from outside, as boxes
+                mesh.indices.push_back(index);
+            }
         }
     }
     return mesh;

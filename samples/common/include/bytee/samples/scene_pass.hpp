@@ -52,6 +52,8 @@ struct MeshData {
 
 // An axis-aligned box around the origin, rigid (joint 0).
 [[nodiscard]] MeshData make_box(math::Vec3 half_extents);
+// A sphere around the origin, rigid (joint 0): `rings` bands of `segments` quads (faceted, so its spin shows).
+[[nodiscard]] MeshData make_sphere(float radius, std::uint32_t rings = 8, std::uint32_t segments = 12);
 
 struct ScenePassLimits {
     std::uint32_t joint_matrices = 8192; // per frame, all draws together

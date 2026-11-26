@@ -89,3 +89,4 @@ bytee_anim_download_test_assets(BYTEE_ANIM_SAMPLE_ASSETS)
 
 add_subdirectory(01_clip_player)
 add_subdirectory(02_fox_hunt)
+add_subdirectory(03_ball_toss)

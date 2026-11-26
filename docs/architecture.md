@@ -537,6 +537,16 @@ Two layers — a translation layer between animation and physics engines:
   walks with WASD, aims with the mouse and holds a gun out along the aim (two-bone IK); foxes survey, wander and flee
   (their clips, inertialized switches); a shot fox drops as a ragdoll (a `PhysicalCharacter` in a `JoltWorld`, knocked down, limp so it sleeps).
   The HUD shows the score and the per-phase update cost; `--frames` runs an autopilot.
+- `03_ball_toss [--frames N] | --screenshot out.ppm [--time s]`: character control with an independent upper body,
+  and physical reactions. The thrower's legs play the walk clip facing the movement (walking backward when backing
+  away from the aim; standing still, the feet turn only once the torso has twisted 70°); its upper body is a masked
+  layer (the walk clip held still: no arm swing), look-at goals on the spine, chest and head turning the torso to the
+  aim, and two-bone IK winding the right arm up and throwing (hold, release; a heavy ball on the right button; the
+  arc is drawn while winding up). The sample owns its Jolt world, as a game would (`playground.cpp`: Jolt's registry,
+  layers, ground, crates, balls) and puts every character in it through `JoltBackend`; a contact listener turns a
+  ball striking a character's body into `PhysicalCharacter::hit` on the nearest joint (stagger, or fall, lie and get
+  up), resting balls trip passing foxes, and "loose arms" (E) drops the arms' stiffness so they swing physically. The
+  HUD toggles the layer, the torso aim and the loose arms to compare.
 - `01_clip_player [model.glb] [--frames N]`: plays the clips of a skinned glTF character (default: the Khronos
   models). GPU linear blend skinning (vertices pulled by device address, joint matrices `model[joint] *
   inverse_bind[joint]` in a per-frame buffer), the skeleton drawn on top colored by stiffness, an ImGui panel with
