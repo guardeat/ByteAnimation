@@ -75,10 +75,10 @@ bytee_anim_configure_target(bytee_anim_sample_imgui)
 # character models (glTF meshes), model facts, skinning, the scene renderer and offscreen screenshots.
 add_library(bytee_anim_sample_common STATIC common/src/app.cpp common/src/character_model.cpp common/src/command_line.cpp common/src/gpu.cpp
                                             common/src/model_info.cpp common/src/offscreen.cpp
-                                            common/src/scene_pass.cpp)
+                                            common/src/player_input.cpp common/src/scene_pass.cpp common/src/species.cpp)
 target_include_directories(bytee_anim_sample_common PUBLIC common/include)
 target_link_libraries(bytee_anim_sample_common PUBLIC bytee_anim_sample_window bytee_anim_sample_imgui bytee::render_graph bytee_imgui
-                                                      bytee::anim_importer PRIVATE bytee_anim_cgltf)
+                                                      bytee::anim_importer bytee::anim_physics PRIVATE bytee_anim_cgltf)
 bytee_anim_add_shaders(bytee_anim_sample_common SOURCES common/shaders/skinned.vert common/shaders/skinned.frag
                                                         common/shaders/ground.vert common/shaders/ground.frag
                                                         common/shaders/lines.vert common/shaders/lines.frag)

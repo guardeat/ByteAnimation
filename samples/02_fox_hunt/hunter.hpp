@@ -3,10 +3,9 @@
 // The hunter: walks where the player says, always facing the aim, and holds the gun out along it (two-bone IK on the
 // right arm).
 
-#include "species.hpp"
-
 #include <bytee/anim/character.hpp>
 #include <bytee/math/mat.hpp>
+#include <bytee/samples/species.hpp>
 
 #include <optional>
 #include <span>

@@ -2,12 +2,11 @@
 
 // A fox: wanders the field, stops to look around, flees from the hunter, and drops as a ragdoll when shot.
 
-#include "species.hpp"
-
 #include <bytee/anim/character.hpp>
 #include <bytee/anim/jolt_world.hpp>
 #include <bytee/anim/physical_character.hpp>
 #include <bytee/math/mat.hpp>
+#include <bytee/samples/species.hpp>
 
 #include <optional>
 #include <random>

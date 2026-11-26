@@ -15,64 +15,29 @@
 #include <bytee/samples/command_line.hpp>
 #include <bytee/samples/gpu.hpp>
 #include <bytee/samples/offscreen.hpp>
+#include <bytee/samples/player_input.hpp>
 #include <bytee/samples/scene_pass.hpp>
 
 #include <cstdint>
 #include <expected>
-#include <imgui.h>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 
 namespace core = bytee::core;
-namespace math = bytee::math;
 namespace samples = bytee::samples;
 
 namespace {
 
 constexpr float k_frame = 1.0f / 60.0f;
-constexpr float k_mouse_turn = 0.0025f; // radians per screen point
+
+// The game's controls: WASD moves, the mouse aims, clicking shoots.
+samples::GameInput to_game_input(const samples::PlayerInput& input) {
+    return {.move = {.move = input.move, .run = input.run}, .turn = input.turn, .fire = input.primary_pressed};
+}
 
 constexpr float k_screenshot_time = 6.0f; // seconds the autopilot plays before a screenshot (--time)
-
-// The player's input this frame. Clicking captures the mouse (that click does not shoot); Escape frees it.
-class InputReader {
-private:
-    std::optional<samples::CursorPosition> last_cursor_;
-    bool was_down_ = false;
-
-public:
-    samples::GameInput read(const samples::SampleWindow& window) {
-        samples::GameInput input;
-        const bool down = window.is_mouse_button_down(samples::MouseButton::Left);
-        const bool clicked = down && !was_down_;
-        was_down_ = down;
-        if (window.is_key_down(samples::Key::Escape)) {
-            window.set_cursor_captured(false);
-        }
-        if (!window.is_cursor_captured()) {
-            last_cursor_.reset();
-            if (clicked && !ImGui::GetIO().WantCaptureMouse) {
-                window.set_cursor_captured(true);
-            }
-            return input;
-        }
-        const samples::CursorPosition cursor = window.cursor_position();
-        if (last_cursor_) {
-            input.turn = math::Vec2{static_cast<float>(cursor.x - last_cursor_->x),
-                                    static_cast<float>(cursor.y - last_cursor_->y)} *
-                         k_mouse_turn;
-        }
-        last_cursor_ = cursor;
-        input.fire = clicked;
-        input.move.run = window.is_key_down(samples::Key::LeftShift);
-        input.move.move = {
-            (window.is_key_down(samples::Key::D) ? 1.0f : 0.0f) - (window.is_key_down(samples::Key::A) ? 1.0f : 0.0f),
-            (window.is_key_down(samples::Key::W) ? 1.0f : 0.0f) - (window.is_key_down(samples::Key::S) ? 1.0f : 0.0f)};
-        return input;
-    }
-};
 
 // No window: the autopilot plays `seconds` in 60 Hz frames, then one frame is rendered to `path`.
 int screenshot(const std::string& path, float seconds, core::Logger& logger) {
@@ -131,11 +96,11 @@ int main(int argc, char** argv) {
         logger.error("{}", game.error().message);
         return 1;
     }
-    InputReader input_reader;
+    samples::PlayerInputReader input_reader;
     const int exit_code =
         app->run({.update = [&](float seconds) -> core::Result<void> {
                       const samples::GameInput input =
-                          options->max_frames ? (*game)->autopilot() : input_reader.read(app->window());
+                          options->max_frames ? (*game)->autopilot() : to_game_input(input_reader.read(app->window()));
                       (*game)->update(input, seconds);
                       return {};
                   },

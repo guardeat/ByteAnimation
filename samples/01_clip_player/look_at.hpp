@@ -37,7 +37,4 @@ public:
     [[nodiscard]] math::Vec3 target() const noexcept { return target_; }
 };
 
-// The joint that looks: the head, or the neck for models without one.
-[[nodiscard]] std::optional<anim::JointIndex> find_head(const anim::Skeleton& skeleton);
-
 } // namespace bytee::samples

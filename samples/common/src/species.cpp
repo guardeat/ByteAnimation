@@ -1,7 +1,6 @@
-#include "species.hpp"
-
 #include <bytee/anim/pose.hpp>
 #include <bytee/samples/model_info.hpp>
+#include <bytee/samples/species.hpp>
 
 #include <cmath>
 #include <utility>
@@ -52,11 +51,7 @@ anim::Result<Species> load_species(const std::filesystem::path& path, ScenePass&
     }
     const float size = math::length(high - low);
     species.scale = options.height / std::max(high.y - low.y, 1e-3f);
-    std::optional<anim::JointIndex> head = joint_containing(skeleton, "head");
-    if (!head) {
-        head = joint_containing(skeleton, "neck");
-    }
-    species.facing = estimate_facing(skeleton, rest, head, size);
+    species.facing = estimate_facing(skeleton, rest, head_joint(skeleton), size);
     if (options.ragdoll) {
         anim::Result<anim::RagdollDesc> desc = anim::make_ragdoll_desc(
             skeleton, {.meters_per_unit = species.scale, .total_mass = options.mass, .forward = species.facing});

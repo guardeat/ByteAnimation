@@ -3,13 +3,13 @@
 // Fox Hunt: the hunter walks a field of foxes and shoots them; a hit fox drops as a ragdoll (anim::PhysicalCharacter),
 // others nearby flee, and new foxes come in from the edge of the field.
 
-#include "follow_camera.hpp"
 #include "fox.hpp"
 #include "hunter.hpp"
-#include "species.hpp"
 
 #include <bytee/anim/jolt_world.hpp>
+#include <bytee/samples/follow_camera.hpp>
 #include <bytee/samples/scene_pass.hpp>
+#include <bytee/samples/species.hpp>
 
 #include <cstddef>
 #include <filesystem>

@@ -31,7 +31,7 @@ Player::Player(CharacterModel model)
     meters_per_unit_ = size_ > 10.0f ? 0.01f : 1.0f; // rigs over 10 units tall are in centimeters
 
     const anim::Skeleton& skeleton = model_.asset.skeleton;
-    const std::optional<anim::JointIndex> head = find_head(skeleton);
+    const std::optional<anim::JointIndex> head = head_joint(skeleton);
     std::vector<math::Transform> rest(skeleton.joint_count());
     anim::to_model(skeleton, anim::Pose{skeleton}, rest);
     facing_ = estimate_facing(skeleton, rest, head, size_);

@@ -1,7 +1,6 @@
 #include "look_at.hpp"
 
 #include <bytee/math/scalar.hpp>
-#include <bytee/samples/model_info.hpp>
 
 #include <cmath>
 #include <utility>
@@ -34,11 +33,6 @@ void LookAt::update(anim::Goals& goals, bool enabled, float seconds, std::span<c
     const math::Vec3 head = model[joint_].columns[3].xyz();
     target_ = head + (facing_ * std::cos(angle) + side * std::sin(angle)) * radius_;
     goals.look_at(goal_).target = target_;
-}
-
-std::optional<anim::JointIndex> find_head(const anim::Skeleton& skeleton) {
-    const std::optional<anim::JointIndex> head = joint_containing(skeleton, "head");
-    return head ? head : joint_containing(skeleton, "neck");
 }
 
 } // namespace bytee::samples

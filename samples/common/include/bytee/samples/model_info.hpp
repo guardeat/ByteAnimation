@@ -16,6 +16,9 @@ namespace math = bytee::math;
 // The first joint whose name contains `part`, ignoring case.
 [[nodiscard]] std::optional<anim::JointIndex> joint_containing(const anim::Skeleton& skeleton, std::string_view part);
 
+// The joint that looks: the first one named like a head, or like a neck for models without one.
+[[nodiscard]] std::optional<anim::JointIndex> head_joint(const anim::Skeleton& skeleton);
+
 // The model's forward in its rest pose (`rest`: model-space joints), estimated from the skeleton: a head well in front
 // of the body (quadrupeds) points forward; otherwise (bipeds) the toes do — the ground-level leaf joints, from their
 // parents. Models that use neither get +Z, the usual glTF forward. `size` is the model's height.

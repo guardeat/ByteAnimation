@@ -22,6 +22,11 @@ std::optional<anim::JointIndex> joint_containing(const anim::Skeleton& skeleton,
     return std::nullopt;
 }
 
+std::optional<anim::JointIndex> head_joint(const anim::Skeleton& skeleton) {
+    const std::optional<anim::JointIndex> head = joint_containing(skeleton, "head");
+    return head ? head : joint_containing(skeleton, "neck");
+}
+
 math::Vec3 estimate_facing(const anim::Skeleton& skeleton, std::span<const math::Transform> rest,
                            std::optional<anim::JointIndex> head, float size) {
     math::Vec3 centroid;
