@@ -467,6 +467,19 @@ Two layers — a translation layer between animation and physics engines:
   drive, teleports, impulses, destroys) and returns the state the test sets (body transforms, the fastest body's
   speed, sleep, a full world), so drive targets and stiffness are checked exactly frame by frame (1/8 s frames and
   binary-fraction options) — and a backend other than Jolt is shown to plug in.
+- Benchmarks (`benchmarks/`, option `BYTEE_ANIM_BUILD_BENCHMARKS`): one executable, `bytee_anim_benchmarks`, one
+  source file per module on a shared harness (`harness.hpp`: best of 5 runs, nanoseconds per unit of work; every
+  benchmark returns a checksum of its outputs into a volatile sink, so no measured work can be optimized away) and
+  shared data (`scene.hpp`: 10k characters on one random 100-joint skeleton, three 2 s clips). `bench_core.cpp`:
+  sampling, programs, a 2D blend space, `Character::update`, IK goals, local → model. `bench_pose.cpp`: `blend_poses`
+  and `add_pose_delta` with and without a mask, `Inertializer::update` after a transition. `bench_motion.cpp`: a
+  synced 1D blend space (3 clips with sync markers), a `Character` with a masked layer. `bench_goals.cpp`: foot
+  placement (2 legs). `bench_archive.cpp`: `load_clip`. `bench_physics.cpp` (with `BYTEE_ANIM_BUILD_PHYSICS_JOLT`):
+  256 animated `PhysicalCharacter`s in one `JoltWorld`, per character and frame the cost of `update` + `read_pose`
+  (the backend's two virtual calls, §10) and of `JoltWorld::step`, timed separately. Run for numbers with
+  `cmake --build --preset release && build/release/bin/bytee_anim_benchmarks`; `--quick` (100 characters, 8 physical
+  ones, one run) is registered in ctest as `bytee_anim_benchmarks.quick` (label `benchmark`; exclude with
+  `ctest -LE benchmark`), judged by exit code. Output is the result lines only.
 - Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds) builds the samples with ByteRender from
   `BYTEE_ANIM_BYTERENDER_DIR` (default: the sibling `../ByteRender`, added with `add_subdirectory`; needs Vulkan).
   The window and ImGui helpers are ByteRender's own sample helpers (`samples/common`), compiled from its tree;

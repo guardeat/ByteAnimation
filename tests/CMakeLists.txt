@@ -147,3 +147,9 @@ if(BYTEE_ANIM_LIBRARY_ASSERTS)
     bytee_anim_add_death_case(goal_of_another_kind "message:   goal 0 is of another kind")
     bytee_anim_add_death_case(layer_out_of_range "message:   layer 2 out of range [[]0, 0[)]")
 endif()
+
+# The benchmarks run as a test in quick mode (small workloads, one run): judged by exit code only.
+if(TARGET bytee_anim_benchmarks)
+    add_test(NAME bytee_anim_benchmarks.quick COMMAND bytee_anim_benchmarks --quick)
+    set_tests_properties(bytee_anim_benchmarks.quick PROPERTIES LABELS benchmark)
+endif()
