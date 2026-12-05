@@ -17,7 +17,6 @@ namespace {
 
 constexpr int k_fox_count = 8;
 constexpr float k_fox_mass = 6.0f;     // kg
-constexpr float k_reach = 0.45f;       // meters: an impact farther than this from every joint hits no one
 constexpr float k_own_ball_age = 0.3f; // seconds a fresh ball cannot hit its thrower (it leaves from his chest)
 constexpr math::Vec4 k_thrower_color{0.35f, 0.45f, 0.30f, 1.0f};
 constexpr math::Vec4 k_fox_color{0.85f, 0.42f, 0.12f, 1.0f};
@@ -116,35 +115,29 @@ void Game::update(const GameInput& input, float seconds) {
     stats_.balls = playground_->ball_count();
 }
 
-// Each ball impact hits the nearest joint of the body it struck. The physics has already pushed that body part;
-// hit() adds the reaction on top: the stiffness dip that makes a stagger, or the knock-down when the impulse is large
-// for the body's mass (it pushes the part once more, which reads well on screen).
+// Each ball impact hits the joint of the body part it struck (contact events name the part). The physics has already
+// pushed that part; hit() adds the reaction on top: the stiffness dip that makes a stagger, or the knock-down when the
+// impulse is large for the body's mass (it pushes the part once more, which reads well on screen).
 void Game::react_to_impacts() {
     for (const BallImpact& impact : playground_->impacts()) {
-        Fox* struck_fox = nullptr;
-        std::optional<NearestJoint> nearest;
-        if (impact.ball_age > k_own_ball_age) {
-            nearest = thrower_->body().nearest_joint(impact.point);
-        }
-        for (const std::unique_ptr<Fox>& fox : foxes_) {
-            const std::optional<NearestJoint> joint = fox->body().nearest_joint(impact.point);
-            if (joint && (!nearest || joint->distance < nearest->distance)) {
-                nearest = joint;
-                struck_fox = fox.get();
+        if (impact.part.articulation == thrower_->body().articulation()) {
+            if (impact.ball_age > k_own_ball_age) {
+                thrower_->body().hit(thrower_->body().part_joint(impact.part.part), impact.impulse);
+                ++stats_.thrower_hits;
             }
-        }
-        if (!nearest || nearest->distance > k_reach) {
             continue;
         }
-        if (struck_fox == nullptr) {
-            thrower_->body().hit(nearest->joint, impact.impulse);
-            ++stats_.thrower_hits;
+        const auto struck = std::ranges::find_if(foxes_, [&](const std::unique_ptr<Fox>& fox) {
+            return fox->body().articulation() == impact.part.articulation;
+        });
+        if (struck == foxes_.end()) {
             continue;
         }
-        const bool was_up = struck_fox->body().is_up();
-        struck_fox->hit(nearest->joint, impact.impulse);
+        Fox& fox = **struck;
+        const bool was_up = fox.body().is_up();
+        fox.hit(fox.body().part_joint(impact.part.part), impact.impulse);
         ++stats_.hits;
-        if (was_up && !struck_fox->body().is_up()) {
+        if (was_up && !fox.body().is_up()) {
             ++stats_.knock_downs;
         }
     }

@@ -77,7 +77,7 @@ struct Playground::Impl {
         return live == balls.end() ? nullptr : &*live;
     }
 
-    // The last step's contacts of a ball with a character's body: impacts when it closed in fast enough.
+    // The last step's contacts of a ball with a part of a character's body: impacts when it closed in fast enough.
     void collect_impacts() {
         for (const physics::ContactEvent& contact : world.contacts()) {
             const LiveBall* ball = find(contact.a);
@@ -85,14 +85,15 @@ struct Playground::Impl {
             if (ball == nullptr) {
                 ball = find(contact.b);
             }
-            const physics::BodyId part = first_is_ball ? contact.b : contact.a;
-            if (ball == nullptr || world.layer(part) != layers.characters ||
-                contact.closing_speed < k_min_closing_speed) {
+            // Contact events name the articulation part a body is: the part of a character's body the ball struck.
+            const std::optional<physics::PartRef> part = first_is_ball ? contact.part_b : contact.part_a;
+            if (ball == nullptr || !part || contact.closing_speed < k_min_closing_speed) {
                 continue;
             }
             // The normal points from a into b: from the ball into the part when the ball is a.
             const math::Vec3 into_part = first_is_ball ? contact.normal : -contact.normal;
-            impacts.push_back({.point = contact.point,
+            impacts.push_back({.part = *part,
+                               .point = contact.point,
                                .impulse = into_part * (world.mass(ball->body) * contact.closing_speed),
                                .ball_age = clock - ball->thrown_at});
         }

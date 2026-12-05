@@ -509,8 +509,9 @@ A translation layer between animation and physics:
   aim, and two-bone IK winding the right arm up and throwing (hold, release; a heavy ball on the right button; the
   arc is drawn while winding up). The sample owns its physics world, as a game would (`playground.cpp`: a BytePhysics
   world with its layers — scenery, balls, characters — ground, crates and continuous-collision balls, stepped at 60 Hz)
-  with every character's body on the characters layer and no Jolt in its code; a ball's contact event with a
-  character's body becomes `PhysicalCharacter::hit` on the nearest joint (stagger, or fall, lie and get
+  with every character's body on the characters layer and no Jolt in its code; a ball's contact event names the
+  part of a character's body it struck, and becomes `PhysicalCharacter::hit` on that part's joint (stagger, or fall,
+  lie and get
   up), resting balls trip passing foxes, and "loose arms" (E) drops the arms' stiffness so they swing physically. The
   HUD toggles the layer, the torso aim and the loose arms to compare.
 - `01_clip_player [model.glb] [--frames N]`: plays the clips of a skinned glTF character (default: the Khronos

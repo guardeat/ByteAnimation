@@ -10,17 +10,12 @@
 #include <bytee/physics/world.hpp>
 #include <bytee/samples/species.hpp>
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <vector>
 
 namespace bytee::samples {
-
-// The joint of a body nearest to a point.
-struct NearestJoint {
-    anim::JointIndex joint = 0;
-    float distance = 0.0f; // meters
-};
 
 class PhysicalBody {
 private:
@@ -48,7 +43,9 @@ public:
     void finish();
 
     void hit(anim::JointIndex joint, math::Vec3 impulse) { character_.hit(joint, impulse); }
-    [[nodiscard]] std::optional<NearestJoint> nearest_joint(math::Vec3 point) const noexcept;
+    // The body in the world, and the joint a part of it follows (contact events name parts).
+    [[nodiscard]] physics::ArticulationId articulation() const noexcept { return character_.articulation(); }
+    [[nodiscard]] anim::JointIndex part_joint(std::uint32_t part) const noexcept { return character_.part_joint(part); }
 
     [[nodiscard]] anim::ReactionState state() const noexcept { return character_.state(); }
     [[nodiscard]] bool is_up() const noexcept { return state() == anim::ReactionState::Animated; }

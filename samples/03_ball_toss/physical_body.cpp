@@ -45,17 +45,6 @@ void PhysicalBody::finish() {
     skin_matrices(species_->model.asset.skins[0], model_, placed_, skin_);
 }
 
-std::optional<NearestJoint> PhysicalBody::nearest_joint(math::Vec3 point) const noexcept {
-    std::optional<NearestJoint> nearest;
-    for (anim::JointIndex joint = 0; joint < model_.size(); ++joint) {
-        const float distance = math::distance(joint_position(joint), point);
-        if (!nearest || distance < nearest->distance) {
-            nearest = NearestJoint{.joint = joint, .distance = distance};
-        }
-    }
-    return nearest;
-}
-
 math::Vec3 PhysicalBody::position() const noexcept {
     math::Vec3 position = character_.placement().translation;
     position.y = 0.0f;

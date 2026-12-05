@@ -18,6 +18,7 @@ enum class BallKind { Light, Heavy };
 
 // A ball struck a character's body during the last step.
 struct BallImpact {
+    physics::PartRef part; // the part of the body it struck (the character's articulation and the part in it)
     math::Vec3 point;      // world, meters
     math::Vec3 impulse;    // N·s: the ball's mass times its closing speed, along the direction it came from
     float ball_age = 0.0f; // seconds since the ball was thrown

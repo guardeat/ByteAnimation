@@ -71,8 +71,11 @@ samples run (zero noise) → one commit.
   `JoltBackend` and `anim_physics_jolt` removed; logic tests on `bytee::physics_fake`, Jolt tests and benchmarks on
   `bytee::physics_jolt`; samples on BytePhysics with `FixedStepper` (Ball Toss without raw Jolt). One step because
   removing the backend breaks every user at once; the old M2 (tests) and M4 (docs) are part of it.
-- [ ] **Step M2 — Ball Toss on BytePhysics' features.** Contact events name the part a ball struck (the hit joint from
-  the part, not the nearest joint); foot placement raycasts the level.
+- [x] **Step M2 — Exact hits.** Ball Toss: contact events name the part a ball struck; the hit goes to that part's
+  joint (`PhysicalCharacter::part_joint`), not the joint nearest the contact point.
+- [ ] **Step M3 — Characters on controllers.** Ball Toss: the thrower and the foxes move with BytePhysics character
+  controllers (walls, steps, ramps, pushing balls) instead of the sample's 2D `keep_clear`, on a layer their own
+  ragdolls ignore; the level gains a ramp and steps; foot placement goals raycast the level under the feet.
 
 ## Later
 - State rules (conditional transitions), root rotation extraction
