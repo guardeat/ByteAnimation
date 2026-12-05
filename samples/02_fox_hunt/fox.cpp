@@ -51,7 +51,7 @@ std::optional<float> ray_meets_segment(math::Vec3 origin, math::Vec3 direction, 
 
 } // namespace
 
-Fox::Fox(const Species& species, anim::PhysicsBackend& world, math::Vec3 position, float heading, std::mt19937& random)
+Fox::Fox(const Species& species, physics::World& world, math::Vec3 position, float heading, std::mt19937& random)
     : species_(&species)
     , animator_(species.skeleton())
     , position_(position)

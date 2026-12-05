@@ -1,5 +1,7 @@
 #include "game.hpp"
 
+#include <bytee/samples/ground.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -37,8 +39,8 @@ anim::Result<std::unique_ptr<Game>> Game::create(const std::filesystem::path& as
         return anim::make_error(anim::ErrorCode::InvalidData, "cannot upload the gun: {}", gun.error().message());
     }
     auto game = std::make_unique<Game>(*std::move(hunter), *std::move(fox), *gun);
-    if (anim::Result<void> ground = game->world_.add_ground(0.0f); !ground) {
-        return std::unexpected{std::move(ground).error()};
+    if (const physics::Result<physics::BodyId> ground = add_ground(game->world_); !ground) {
+        return anim::make_error(anim::ErrorCode::CapacityExceeded, "no ground: {}", ground.error().message);
     }
     return game;
 }
@@ -65,7 +67,7 @@ void Game::update(const GameInput& input, float seconds) {
         fox->update(seconds, hunter_.position(), random_);
     }
     const Clock::time_point animated = Clock::now();
-    world_.step(seconds);
+    stepper_.advance(world_, seconds);
     const Clock::time_point simulated = Clock::now();
     for (const std::unique_ptr<Fox>& fox : foxes_) {
         fox->finish();

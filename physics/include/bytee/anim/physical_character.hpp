@@ -1,8 +1,10 @@
 #pragma once
 
 // PhysicalCharacter: a character with a body — it holds its animation with muscles (stiffness), staggers when hit,
-// falls when hit hard, lies, and gets up. Any PhysicsBackend simulates it (JoltWorld, a game's own engine).
+// falls when hit hard, lies, and gets up. Its body is an articulation in a BytePhysics world (bytee::physics), whatever
+// engine the program links behind it.
 //
+//   physics::World world = *physics::World::create();
 //   auto hero = anim::PhysicalCharacter::create(world, skeleton, character.pose(), placement,
 //                                               {.body = {.meters_per_unit = 0.01f, .total_mass = 80.0f}});
 //   hero->hit(chest, {0.0f, 0.0f, -20.0f});       // a stagger; a hard enough hit knocks the character down
@@ -18,13 +20,14 @@
 
 #include <bytee/anim/detail/ragdoll.hpp>
 #include <bytee/anim/error.hpp>
-#include <bytee/anim/physics_backend.hpp>
 #include <bytee/anim/pose.hpp>
 #include <bytee/anim/ragdoll.hpp>
 #include <bytee/anim/skeleton.hpp>
 #include <bytee/math/transform.hpp>
+#include <bytee/physics/world.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -52,6 +55,7 @@ struct ReactionOptions {
 struct PhysicalCharacterOptions {
     RagdollOptions body;       // how the body is built: scale, mass, limits, the character's forward
     ReactionOptions reactions; // how it reacts
+    physics::Layer layer;      // the world's collision layer of the body's parts
 };
 
 class PhysicalCharacter {
@@ -70,17 +74,16 @@ private:
     Pose lying_;                     // the pose getting up starts from
 
 public:
-    // A character for `skeleton` (which outlives it) simulated by `backend` (likewise), its body built from the
-    // skeleton (make_ragdoll_desc with options.body) and standing in `pose` at `placement` (meters).
+    // A character for `skeleton` (which outlives it) in `world` (likewise), its body built from the skeleton
+    // (make_ragdoll_desc with options.body) and standing in `pose` at `placement` (meters).
     // ErrorCode::InvalidData for a skeleton without a pelvis or long enough bones; CapacityExceeded for a full world.
-    [[nodiscard]] static Result<PhysicalCharacter> create(PhysicsBackend& backend, const Skeleton& skeleton,
+    [[nodiscard]] static Result<PhysicalCharacter> create(physics::World& world, const Skeleton& skeleton,
                                                           const Pose& pose, const math::Transform& placement,
                                                           const PhysicalCharacterOptions& options = {});
     // The same with a ragdoll description of your own (generated, then edited; validated).
-    [[nodiscard]] static Result<PhysicalCharacter> create(PhysicsBackend& backend, const Skeleton& skeleton,
-                                                          const RagdollDesc& body, const Pose& pose,
-                                                          const math::Transform& placement,
-                                                          const ReactionOptions& options = {});
+    [[nodiscard]] static Result<PhysicalCharacter>
+    create(physics::World& world, const Skeleton& skeleton, const RagdollDesc& body, const Pose& pose,
+           const math::Transform& placement, const ReactionOptions& options = {}, physics::Layer layer = {});
 
     // A hit at the joint's part (an impulse in N·s, world space): pushes it and dips stiffness around it, or knocks
     // the character down when hard enough. Falling or lying characters are only pushed; while getting up, a hit hard
@@ -110,6 +113,10 @@ public:
     [[nodiscard]] float mass() const noexcept { return ragdoll_.mass(); }
     // Whether the physics engine stopped simulating the body because it came to rest.
     [[nodiscard]] bool is_asleep() const noexcept { return ragdoll_.is_asleep(); }
+    // The body in the world: contact events name its parts (physics::PartRef), queries can ignore it.
+    [[nodiscard]] physics::ArticulationId articulation() const noexcept { return ragdoll_.articulation(); }
+    // The joint whose bone a part of the body follows (part 0 is the pelvis).
+    [[nodiscard]] JointIndex part_joint(std::uint32_t part) const noexcept { return ragdoll_.part_joint(part); }
 
 private:
     PhysicalCharacter(detail::Ragdoll ragdoll, const math::Transform& placement, const ReactionOptions& options);

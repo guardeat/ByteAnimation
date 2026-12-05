@@ -1,12 +1,12 @@
 // Physical characters in one Jolt world: per character and frame, the cost of PhysicalCharacter::update + read_pose
 // (the PhysicsBackend's two virtual calls, drive and read, plus the reaction logic around them) and the cost of
-// JoltWorld::step, timed separately within the same frames.
+// World::step, timed separately within the same frames.
 
 #include "suites.hpp"
 
 #include <bytee/anim/clip_builder.hpp>
-#include <bytee/anim/jolt_world.hpp>
 #include <bytee/anim/physical_character.hpp>
+#include <bytee/physics/world.hpp>
 
 #include <algorithm>
 #include <array>
@@ -65,14 +65,17 @@ anim::Clip make_sway(const anim::Skeleton& skeleton) {
 struct PhysicsScene {
     anim::Skeleton skeleton = make_humanoid();
     anim::Clip sway = make_sway(skeleton);
-    anim::JoltWorld world;
+    physics::World world = *physics::World::create();
     anim::Pose animated{skeleton};
     std::vector<anim::PhysicalCharacter> characters;
     std::vector<anim::Pose> shown; // per character: the pose to draw
 
     explicit PhysicsScene(std::size_t count)
         : shown(count, anim::Pose{skeleton}) {
-        static_cast<void>(world.add_ground(0.0f));
+        // The ground: a static floor whose top is at y = 0.
+        static_cast<void>(world.create_body({.shape = physics::Box{.half_extents = {2000.0f, 1.0f, 2000.0f}},
+                                             .transform = {.translation = {0.0f, -1.0f, 0.0f}},
+                                             .motion = physics::MotionType::Static}));
         characters.reserve(count);
         for (std::size_t i = 0; i < count; ++i) {
             const math::Vec3 at{static_cast<float>(i % 16) * 1.5f, 0.4f, static_cast<float>(i / 16) * 1.5f};
@@ -127,7 +130,7 @@ void run_physics(Harness& harness) {
     harness.keep(sum);
     const double units = static_cast<double>(frames * scene.characters.size());
     Harness::report("PhysicalCharacter update+read_pose", best.characters / units, "character");
-    Harness::report(std::format("JoltWorld::step ({} characters)", scene.characters.size()), best.step / units,
+    Harness::report(std::format("World::step ({} characters)", scene.characters.size()), best.step / units,
                     "character");
 }
 

@@ -78,9 +78,9 @@ private:
     std::optional<float> since_release_; // seconds since the last throw, while the arm follows through
 
 public:
-    // Nothing when the species has no ragdoll or the world is full.
-    [[nodiscard]] static std::unique_ptr<Thrower> create(const Species& species, anim::PhysicsBackend& backend,
-                                                         math::Vec3 position);
+    // A thrower whose body lives in `world` on `layer`. Nothing when the species has no ragdoll or the world is full.
+    [[nodiscard]] static std::unique_ptr<Thrower> create(const Species& species, physics::World& world,
+                                                         physics::Layer layer, math::Vec3 position);
 
     Thrower(const Species& species, math::Vec3 position);
     Thrower(const Thrower&) = delete;

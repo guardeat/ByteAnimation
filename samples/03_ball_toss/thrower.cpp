@@ -56,9 +56,10 @@ std::optional<anim::GoalId> add_look_goal(anim::Character& animator, const Speci
 
 } // namespace
 
-std::unique_ptr<Thrower> Thrower::create(const Species& species, anim::PhysicsBackend& backend, math::Vec3 position) {
+std::unique_ptr<Thrower> Thrower::create(const Species& species, physics::World& world, physics::Layer layer,
+                                         math::Vec3 position) {
     auto thrower = std::make_unique<Thrower>(species, position);
-    thrower->body_ = PhysicalBody::create(species, backend, thrower->animator_.pose(), position, 0.0f,
+    thrower->body_ = PhysicalBody::create(species, world, layer, thrower->animator_.pose(), position, 0.0f,
                                           {.knock_down_speed = 0.9f, .get_up_delay = 1.0f});
     return thrower->body_ ? std::move(thrower) : nullptr;
 }

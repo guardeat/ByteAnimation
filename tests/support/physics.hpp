@@ -1,14 +1,15 @@
 #pragma once
 
-// Physics test fixtures: fixed frames, a physical humanoid standing on the ground in a Jolt world.
+// Physics test fixtures: fixed frames, BytePhysics worlds on Jolt (these tests link bytee::physics_jolt), the ground,
+// and a physical humanoid standing on it.
 
 #include "support/joints.hpp"
 #include "support/skeletons.hpp"
 
 #include <bytee/anim/detail/ragdoll.hpp>
-#include <bytee/anim/jolt_world.hpp>
 #include <bytee/anim/physical_character.hpp>
 #include <bytee/anim/ragdoll.hpp>
+#include <bytee/physics/world.hpp>
 
 #include <doctest/doctest.h>
 
@@ -19,8 +20,29 @@
 
 namespace bytee::tests {
 
-// One frame at 60 Hz: the physics world's default time step, so every step() runs exactly one simulation step.
+// One frame at 60 Hz: every frame steps the world once.
 inline constexpr float k_frame = 1.0f / 60.0f;
+
+// A world (gravity -Y by default).
+[[nodiscard]] inline physics::World make_world(math::Vec3 gravity = {0.0f, -9.81f, 0.0f},
+                                               const physics::WorldCapacity& capacity = {}) {
+    return *physics::World::create({.gravity = gravity, .capacity = capacity});
+}
+
+// A static box of scenery, as rough as ground (friction 0.8). CapacityExceeded in a full world.
+inline physics::Result<physics::BodyId> add_box(physics::World& world, const math::Transform& placement,
+                                                math::Vec3 half_extents) {
+    return world.create_body({.shape = physics::Box{.half_extents = half_extents},
+                              .transform = placement,
+                              .motion = physics::MotionType::Static,
+                              .material = {.friction = 0.8f}});
+}
+
+// A static, effectively infinite floor whose top is at `height` (meters).
+inline physics::Result<physics::BodyId> add_ground(physics::World& world, float height = 0.0f) {
+    constexpr float k_extent = 2000.0f;
+    return add_box(world, {.translation = {0.0f, height - 1.0f, 0.0f}}, {k_extent, 1.0f, k_extent});
+}
 
 // The number of whole frames in `seconds` (loops count frames: no accumulated `t += dt` drift).
 [[nodiscard]] inline int frames_in(float seconds) {
@@ -28,7 +50,7 @@ inline constexpr float k_frame = 1.0f / 60.0f;
 }
 
 // Steps `world` for `seconds`, one frame at a time.
-inline void step_for(anim::JoltWorld& world, float seconds) {
+inline void step_for(physics::World& world, float seconds) {
     for (int frame = 0, frames = frames_in(seconds); frame < frames; ++frame) {
         world.step(k_frame);
     }
@@ -45,13 +67,13 @@ inline void step_for(anim::JoltWorld& world, float seconds) {
 // A physical humanoid (meters) held just above the ground (its foot capsules clear it) at `placement`.
 struct ReactionScene {
     anim::Skeleton skeleton = humanoid();
-    anim::JoltWorld world;
+    physics::World world = make_world();
     anim::Pose animated{skeleton}; // the rest pose: standing, arms out
     std::optional<anim::PhysicalCharacter> character;
 
     explicit ReactionScene(const anim::ReactionOptions& options = {},
                            const math::Transform& placement = {.translation = {0, 0.4f, 0}}) {
-        REQUIRE(world.add_ground(0.0f).has_value());
+        REQUIRE(add_ground(world).has_value());
         anim::Result<anim::PhysicalCharacter> created =
             anim::PhysicalCharacter::create(world, skeleton, animated, placement, {.reactions = options});
         REQUIRE(created.has_value());

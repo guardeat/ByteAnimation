@@ -1,7 +1,7 @@
 #pragma once
 
 // Ball Toss: the thrower walks a field of foxes and throws balls at them. Everyone is a physical character in the
-// game's own Jolt world (anim::JoltBackend): a ball striking a body becomes a hit (stagger, or fall, lie and get up),
+// game's own physics world (BytePhysics): a ball striking a body becomes a hit (stagger, or fall, lie and get up),
 // and balls stay in the world for foxes to trip over. One update: think and animate, step the physics, read the
 // bodies, turn ball impacts into hits.
 

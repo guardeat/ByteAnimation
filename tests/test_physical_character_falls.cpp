@@ -1,7 +1,6 @@
-// physics module, on a scripted backend (no physics engine): PhysicalCharacter falling, settling, lying, facing and
-// getting up — the motors in each state, the timers frame by frame, where it gets up and how it blends back.
+// physics module, in a BytePhysics fake world (no physics engine): PhysicalCharacter falling, settling, lying, facing
+// and getting up — the motors in each state, the timers frame by frame, where it gets up and how it blends back.
 
-#include "support/fake_backend.hpp"
 #include "support/fake_character.hpp"
 #include "support/joints.hpp"
 #include "support/print.hpp"
@@ -17,6 +16,7 @@
 
 namespace anim = bytee::anim;
 namespace math = bytee::math;
+namespace physics = bytee::physics;
 using anim::JointIndex;
 using bytee::tests::joint;
 using bytee::tests::model_of;
@@ -52,12 +52,12 @@ TEST_CASE("Falling: the root is released and every joint keeps at most fall_stif
     scene.animated.stiffness()[head] = 0.125f; // already below the cap
     scene.character->fall();
     REQUIRE(scene.character->state() == State::Falling);
-    scene.ragdoll().max_speed = 5.0f; // still moving
+    scene.set_max_speed(5.0f); // still moving
     scene.run_frames(1);
     for (JointIndex i = 0; i < scene.skeleton.joint_count(); ++i) {
         CAPTURE(i);
         const float expected = i == 0 ? 0.0f : i == head ? 0.125f : 0.25f;
-        CHECK(scene.drive()[i].stiffness == expected);
+        CHECK(scene.drive()[i].strength == expected);
     }
 }
 
@@ -65,15 +65,15 @@ TEST_CASE("Falling: the output is the simulation") {
     const math::Transform placement{.translation = {1, 0, 2}};
     Scene scene{{}, placement};
     scene.character->fall();
-    scene.ragdoll().max_speed = 5.0f;
+    scene.set_max_speed(5.0f);
     scene.run_frames(1);
-    scene.backend.move_rigidly(on_front());
+    scene.move_rigidly(on_front());
     anim::Pose shown{scene.skeleton};
     scene.character->read_pose(shown);
     const auto model = model_of(scene.skeleton, shown);
     for (JointIndex i = 0; i < scene.skeleton.joint_count(); ++i) {
         CAPTURE(i);
-        const math::Transform world = scene.ragdoll().world[i];
+        const math::Transform world = scene.transforms()[i];
         CHECK(math::approx_equal(placement * model[i], world, k_transform_tolerance));
     }
 }
@@ -81,13 +81,13 @@ TEST_CASE("Falling: the output is the simulation") {
 TEST_CASE("Settling: slower than settle_speed for settle_time lies down; a faster frame restarts the count") {
     Scene scene{{.settle_speed = 0.25f, .settle_time = k_settle_time}};
     scene.character->fall();
-    scene.ragdoll().max_speed = 0.125f;
+    scene.set_max_speed(0.125f);
     scene.run_frames(3);
     CHECK(scene.character->state() == State::Falling);
-    scene.ragdoll().max_speed = 0.25f; // not slower than settle_speed
+    scene.set_max_speed(0.25f); // not slower than settle_speed
     scene.run_frames(1);
     CHECK(scene.character->state() == State::Falling);
-    scene.ragdoll().max_speed = 0.125f;
+    scene.set_max_speed(0.125f);
     scene.run_frames(3);
     CHECK(scene.character->state() == State::Falling);
     scene.run_frames(1);
@@ -102,7 +102,7 @@ TEST_CASE("Lying: every motor is off, and the character gets up after exactly ge
         scene.run_frames(1);
         CAPTURE(frame);
         REQUIRE(scene.character->state() == State::Lying);
-        CHECK(std::ranges::all_of(scene.drive(), [](const anim::BodyDrive& body) { return body.stiffness == 0.0f; }));
+        CHECK(std::ranges::all_of(scene.drive(), [](const physics::PartDrive& body) { return body.strength == 0.0f; }));
     }
     scene.run_frames(1);
     CHECK(scene.character->state() == State::GettingUp);
@@ -147,7 +147,7 @@ TEST_CASE("Getting up moves the placement under the root: its heading is the roo
     scene.lie(motion, k_settle_time);
     REQUIRE(scene.character->get_up());
 
-    const Vec3 lying_root = scene.ragdoll().world[hips].translation;
+    const Vec3 lying_root = scene.transforms()[hips].translation;
     Vec3 expected = lying_root - heading * animated_hips;
     expected.y = placement.translation.y;
     CHECK(math::approx_equal(scene.character->placement().translation, expected, k_transform_tolerance));
@@ -163,7 +163,7 @@ TEST_CASE("Getting up teleports the body along a smoothstep blend from the lying
     SUBCASE("after a lying frame") {
         scene.run_frames(1);
     }
-    const math::Transform lying_root = scene.ragdoll().world[0];
+    const math::Transform lying_root = scene.transforms()[0];
     REQUIRE(scene.character->get_up());
     const math::Transform placement = scene.character->placement();
     const math::Transform from = math::inverse(placement) * lying_root; // the root joint's local = model transform
@@ -174,21 +174,21 @@ TEST_CASE("Getting up teleports the body along a smoothstep blend from the lying
     for (std::size_t frame = 0; frame < k_progress.size(); ++frame) {
         CAPTURE(frame);
         scene.run_frames(1);
-        REQUIRE(scene.ragdoll().teleports.size() == frame + 1);
+        REQUIRE(scene.teleport_count() == frame + 1);
         const math::Transform expected = placement * math::lerp(from, to, k_progress[frame]);
-        CHECK(math::approx_equal(scene.ragdoll().teleports.back()[0], expected, k_transform_tolerance));
-        CHECK(std::ranges::all_of(scene.drive(), [&](const anim::BodyDrive& body) {
-            return body.stiffness == k_animated_stiffness * k_progress[frame];
+        CHECK(math::approx_equal(scene.transforms()[0], expected, k_transform_tolerance));
+        CHECK(std::ranges::all_of(scene.drive(), [&](const physics::PartDrive& body) {
+            return body.strength == k_animated_stiffness * k_progress[frame];
         }));
         CHECK(scene.character->state() == (frame + 1 < k_progress.size() ? State::GettingUp : State::Animated));
     }
     const auto model = model_of(scene.skeleton, scene.animated);
     for (JointIndex i = 0; i < scene.skeleton.joint_count(); ++i) {
         CAPTURE(i);
-        CHECK(math::approx_equal(scene.ragdoll().teleports.back()[i], placement * model[i], k_transform_tolerance));
+        CHECK(math::approx_equal(scene.transforms()[i], placement * model[i], k_transform_tolerance));
     }
     scene.run_frames(1); // animated: driven, no longer placed
-    CHECK(scene.ragdoll().teleports.size() == k_progress.size());
+    CHECK(scene.teleport_count() == k_progress.size());
     CHECK(math::approx_equal(scene.drive()[0].target, placement * model[0], k_transform_tolerance));
 }
 
@@ -198,7 +198,7 @@ TEST_CASE("Without get_up_time the character is animated again on the first fram
     REQUIRE(scene.character->get_up());
     scene.run_frames(1);
     CHECK(scene.character->state() == State::Animated);
-    CHECK(scene.ragdoll().teleports.size() == 1);
+    CHECK(scene.teleport_count() == 1);
 }
 
 TEST_CASE("Getting up: a light hit is absorbed, a knock-down hit or fall() drops the character again") {
@@ -216,32 +216,34 @@ TEST_CASE("Getting up: a light hit is absorbed, a knock-down hit or fall() drops
     absorbed.character->hit(head, k_light_push);
     CHECK(absorbed.character->state() == State::GettingUp);
     CHECK(absorbed.character->hit_factor(head) == 1.0f);
-    CHECK(absorbed.ragdoll().impulses.size() == 1); // still pushed
+    CHECK(absorbed.velocity(head) != Vec3{}); // still pushed
 
     knocked.character->hit(head, {0, 0, -2 * knocked.character->mass()}); // 2 m/s: past knock_down_speed (1)
     CHECK(knocked.character->state() == State::Falling);
-    CHECK(knocked.ragdoll().impulses.size() == 1);
+    CHECK(knocked.velocity(head) != Vec3{});
 
     felled.character->fall();
     CHECK(felled.character->state() == State::Falling);
-    felled.ragdoll().max_speed = 5.0f;
+    felled.set_max_speed(5.0f);
     felled.run_frames(1);
-    CHECK(felled.drive()[0].stiffness == 0.0f); // released again
+    CHECK(felled.drive()[0].strength == 0.0f); // released again
 }
 
 TEST_CASE("Falling and lying characters are only pushed by hits") {
     Scene scene{{.settle_time = k_settle_time, .get_up_delay = std::nullopt}};
     const JointIndex head = joint(scene.skeleton, "head");
     const Vec3 knock_down{0, 0, -2 * scene.character->mass()};
+    const Vec3 pushed = knock_down / scene.world.mass(scene.part_body(head));
     scene.character->fall();
     scene.character->hit(head, knock_down);
     CHECK(scene.character->state() == State::Falling);
     CHECK(scene.character->hit_factor(head) == 1.0f);
-    scene.lie(on_back(), k_settle_time);
+    CHECK(math::approx_equal(scene.velocity(head), pushed, 1e-5f));
+    scene.lie(on_back(), k_settle_time); // at rest again
     scene.character->hit(head, knock_down);
     CHECK(scene.character->state() == State::Lying);
     CHECK(scene.character->hit_factor(head) == 1.0f);
-    CHECK(scene.ragdoll().impulses.size() == 2);
+    CHECK(math::approx_equal(scene.velocity(head), pushed, 1e-5f));
 }
 
 TEST_CASE("set_placement is ignored unless animated") {

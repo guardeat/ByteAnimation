@@ -6,7 +6,8 @@
 #include "fox.hpp"
 #include "hunter.hpp"
 
-#include <bytee/anim/jolt_world.hpp>
+#include <bytee/physics/fixed_stepper.hpp>
+#include <bytee/physics/world.hpp>
 #include <bytee/samples/follow_camera.hpp>
 #include <bytee/samples/scene_pass.hpp>
 #include <bytee/samples/species.hpp>
@@ -51,7 +52,8 @@ private:
         float age = 0.0f; // seconds
     };
 
-    anim::JoltWorld world_; // first: the foxes' bodies live in it
+    physics::World world_ = *physics::World::create(); // first: the foxes' bodies live in it
+    physics::FixedStepper stepper_;                    // 60 Hz steps, whatever the frame rate
     Species hunter_species_;
     Species fox_species_;
     MeshId gun_mesh_;

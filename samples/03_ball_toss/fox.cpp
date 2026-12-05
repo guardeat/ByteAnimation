@@ -24,11 +24,11 @@ float uniform(std::mt19937& random, float low, float high) {
 
 } // namespace
 
-std::unique_ptr<Fox> Fox::create(const Species& species, anim::PhysicsBackend& backend, math::Vec3 position,
-                                 float heading) {
+std::unique_ptr<Fox> Fox::create(const Species& species, physics::World& world, physics::Layer layer,
+                                 math::Vec3 position, float heading) {
     auto fox = std::make_unique<Fox>(species, position, heading);
     // Light enough that a fully charged ball knocks it down and a gentle one only makes it stagger.
-    fox->body_ = PhysicalBody::create(species, backend, fox->animator_.pose(), position, heading,
+    fox->body_ = PhysicalBody::create(species, world, layer, fox->animator_.pose(), position, heading,
                                       {.knock_down_speed = 1.2f, .get_up_delay = 1.2f});
     return fox->body_ ? std::move(fox) : nullptr;
 }

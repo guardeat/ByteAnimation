@@ -1,8 +1,7 @@
-// physics module, on a scripted backend (no physics engine): PhysicalCharacter while animated — the bodies it builds,
-// what it drives, hit stiffness dips and their recovery, the knock-down threshold, where impulses go, mass, sleep,
-// creation errors and the backend ragdoll's lifetime.
+// physics module, in a BytePhysics fake world (no physics engine): PhysicalCharacter while animated — the body it
+// builds, what it drives, hit stiffness dips and their recovery, the knock-down threshold, where impulses go, mass,
+// sleep, creation errors and the body's lifetime.
 
-#include "support/fake_backend.hpp"
 #include "support/fake_character.hpp"
 #include "support/joints.hpp"
 #include "support/print.hpp"
@@ -15,14 +14,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <utility>
 
 namespace anim = bytee::anim;
 namespace math = bytee::math;
+namespace physics = bytee::physics;
 using anim::JointIndex;
-using bytee::tests::FakeBackend;
 using bytee::tests::joint;
 using bytee::tests::model_of;
 using math::Vec3;
@@ -58,24 +58,21 @@ constexpr JointDistance k_from_spine[] = {
 
 } // namespace
 
-TEST_CASE("Creation builds one body per joint at the placed pose, motors untouched until the first update") {
+TEST_CASE("Creation builds one part per joint at the placed pose, motors untouched until the first update") {
     const math::Transform placement{.translation = {1, 0, 2}, .rotation = math::from_axis_angle(math::axis::y, 0.5f)};
     Scene scene{{}, placement};
-    const FakeBackend::Ragdoll& ragdoll = scene.ragdoll();
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(scene.skeleton);
-    REQUIRE(ragdoll.bodies.size() == scene.skeleton.joint_count());
+    REQUIRE(scene.parts() == scene.skeleton.joint_count());
     const auto model = model_of(scene.skeleton, scene.animated);
     float mass = 0.0f;
     for (JointIndex i = 0; i < scene.skeleton.joint_count(); ++i) {
         CAPTURE(i);
-        CHECK(math::approx_equal(ragdoll.bodies[i].world, placement * model[i], k_transform_tolerance));
-        CHECK(ragdoll.bodies[i].mass == desc.parts[i].mass);
-        const std::optional<std::size_t> parent =
-            scene.skeleton.is_root(i) ? std::nullopt : std::optional<std::size_t>{scene.skeleton.parent(i)};
-        CHECK(ragdoll.bodies[i].parent == parent);
+        CHECK(math::approx_equal(scene.built[i], placement * model[i], k_transform_tolerance));
+        CHECK(scene.world.mass(scene.part_body(i)) == desc.parts[i].mass);
+        CHECK(scene.character->part_joint(static_cast<std::uint32_t>(i)) == i);
         mass += desc.parts[i].mass;
     }
-    CHECK(ragdoll.drive_count == 0);
+    CHECK(scene.drive_count() == 0);
     CHECK(scene.character->mass() == mass);
     CHECK(scene.character->state() == State::Animated);
 }
@@ -92,13 +89,13 @@ TEST_CASE("Animated: every body is driven toward the placed animation with the a
     scene.run_frames(1);
 
     REQUIRE(scene.drive().size() == scene.skeleton.joint_count());
-    CHECK(scene.ragdoll().drive_count == 1);
+    CHECK(scene.drive_count() == 1);
     const auto model = model_of(scene.skeleton, scene.animated);
     // The root: its world transform. Every other body: its local rotation (each body's parent is its joint's parent).
     CHECK(math::approx_equal(scene.drive()[0].target, placement * model[0], k_transform_tolerance));
     for (JointIndex i = 0; i < scene.skeleton.joint_count(); ++i) {
         CAPTURE(i);
-        CHECK(scene.drive()[i].stiffness == scene.animated.stiffness()[i]);
+        CHECK(scene.drive()[i].strength == scene.animated.stiffness()[i]);
         if (i != 0) {
             CHECK(math::approx_same_rotation(scene.drive()[i].target.rotation, scene.animated.rotations()[i],
                                              k_transform_tolerance));
@@ -111,7 +108,7 @@ TEST_CASE("Animated: bodies where the motors pull them read back as the animatio
     scene.animated.rotations()[joint(scene.skeleton, "spine")] = math::from_axis_angle(math::axis::x, 0.3f);
     scene.animated.rotations()[joint(scene.skeleton, "right_knee")] = math::from_axis_angle(math::axis::x, -0.6f);
     scene.run_frames(1);
-    scene.backend.follow_drive();
+    scene.follow_drive();
     anim::Pose shown{scene.skeleton};
     scene.character->read_pose(shown);
     const auto expected = model_of(scene.skeleton, scene.animated);
@@ -136,7 +133,7 @@ TEST_CASE("A hit dips stiffness around the hit joint and the dip recovers linear
             CAPTURE(frame);
             CAPTURE(entry.name);
             const float dip = spine_hit_dip(entry.distance, frame);
-            CHECK(scene.drive()[joint(scene.skeleton, entry.name)].stiffness == k_animated_stiffness * (1.0f - dip));
+            CHECK(scene.drive()[joint(scene.skeleton, entry.name)].strength == k_animated_stiffness * (1.0f - dip));
         }
     }
 }
@@ -150,10 +147,10 @@ TEST_CASE("Overlapping hits keep the deeper dip at every joint") {
     scene.run_frames(1); // spine dip 3/4 -> 1/2, head 3/8 -> 1/8
     scene.character->hit(head, k_light_push);
     scene.run_frames(1);
-    CHECK(scene.drive()[head].stiffness == k_animated_stiffness * (1.0f - k_hit_dip)); // the new hit
-    CHECK(scene.drive()[spine].stiffness == k_animated_stiffness * (1.0f - 0.5f));     // still the old one
+    CHECK(scene.drive()[head].strength == k_animated_stiffness * (1.0f - k_hit_dip)); // the new hit
+    CHECK(scene.drive()[spine].strength == k_animated_stiffness * (1.0f - 0.5f));     // still the old one
     // The hips, two joints from the head: the new 3/16 is deeper than what is left of the old 3/8 (1/8).
-    CHECK(scene.drive()[joint(scene.skeleton, "hips")].stiffness == k_animated_stiffness * (1.0f - 0.1875f));
+    CHECK(scene.drive()[joint(scene.skeleton, "hips")].strength == k_animated_stiffness * (1.0f - 0.1875f));
 }
 
 TEST_CASE("Without recovery time a hit's dip lasts exactly the frame it lands") {
@@ -162,10 +159,10 @@ TEST_CASE("Without recovery time a hit's dip lasts exactly the frame it lands") 
     const JointIndex spine = joint(scene.skeleton, "spine");
     scene.character->hit(spine, k_light_push);
     scene.run_frames(1);
-    CHECK(scene.drive()[spine].stiffness == k_animated_stiffness * 0.25f);
+    CHECK(scene.drive()[spine].strength == k_animated_stiffness * 0.25f);
     CHECK(scene.character->hit_factor(spine) == 1.0f);
     scene.run_frames(1);
-    CHECK(scene.drive()[spine].stiffness == k_animated_stiffness);
+    CHECK(scene.drive()[spine].strength == k_animated_stiffness);
 }
 
 TEST_CASE("A hit changing the body's velocity by knock_down_speed knocks it down; just below staggers") {
@@ -182,21 +179,26 @@ TEST_CASE("A hit changing the body's velocity by knock_down_speed knocks it down
     knocked.character->hit(head, {0, 0, -threshold});
     CHECK(knocked.character->state() == State::Falling);
     CHECK(knocked.character->hit_factor(head) == 1.0f); // falling, not staggering
-    REQUIRE(knocked.ragdoll().impulses.size() == 1);    // the knock-down hit still pushes
-    CHECK(knocked.ragdoll().impulses[0].impulse == Vec3{0, 0, -threshold});
+    // The knock-down hit still pushes the head's part.
+    const float head_mass = knocked.world.mass(knocked.part_body(head));
+    CHECK(math::approx_equal(knocked.velocity(head), Vec3{0, 0, -threshold / head_mass}, 1e-5f));
 }
 
 TEST_CASE("A hit pushes the hit joint's body; a joint above the pelvis has none") {
     Scene scene;
     const JointIndex knee = joint(scene.skeleton, "left_knee");
     scene.character->hit(knee, {1, 2, 3});
-    REQUIRE(scene.ragdoll().impulses.size() == 1);
-    CHECK(scene.ragdoll().impulses[0].body == knee);
-    CHECK(scene.ragdoll().impulses[0].impulse == Vec3{1, 2, 3});
+    const float knee_mass = scene.world.mass(scene.part_body(knee));
+    for (JointIndex i = 0; i < scene.skeleton.joint_count(); ++i) {
+        CAPTURE(i);
+        CHECK(math::approx_equal(scene.velocity(i), i == knee ? Vec3{1, 2, 3} / knee_mass : Vec3{}, 1e-6f));
+    }
 
     Scene rooted{{}, {}, bytee::tests::humanoid_with_arms({.root_node = true})};
     rooted.character->hit(joint(rooted.skeleton, "root"), k_light_push);
-    CHECK(rooted.ragdoll().impulses.empty());
+    for (std::uint32_t i = 0; i < rooted.parts(); ++i) {
+        CHECK(rooted.velocity(i) == Vec3{});
+    }
 }
 
 TEST_CASE("set_placement moves an animated character: the root is driven to the new place") {
@@ -209,56 +211,58 @@ TEST_CASE("set_placement moves an animated character: the root is driven to the 
     CHECK(math::approx_equal(scene.drive()[0].target, moved * model[0], k_transform_tolerance));
 }
 
-TEST_CASE("is_asleep forwards the backend's answer") {
+TEST_CASE("is_asleep forwards the world's answer") {
     Scene scene;
     CHECK_FALSE(scene.character->is_asleep());
-    scene.ragdoll().asleep = true;
+    scene.set_asleep(true);
     CHECK(scene.character->is_asleep());
 }
 
 TEST_CASE("create() fails without making a ragdoll for bad input, and passes a full world's error through") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::Pose pose{skeleton};
-    FakeBackend backend;
+    physics::World world = *physics::World::create();
 
     anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
     desc.parts[2].mass = 0.0f;
-    const auto invalid = anim::PhysicalCharacter::create(backend, skeleton, desc, pose, {});
+    const auto invalid = anim::PhysicalCharacter::create(world, skeleton, desc, pose, {});
     REQUIRE_FALSE(invalid.has_value());
     CHECK(invalid.error().code == anim::ErrorCode::InvalidArgument);
 
     const anim::Skeleton other = bytee::tests::chain(3, {.translation = {0, 1, 0}});
-    const auto mismatched = anim::PhysicalCharacter::create(backend, skeleton, anim::Pose{other}, {});
+    const auto mismatched = anim::PhysicalCharacter::create(world, skeleton, anim::Pose{other}, {});
     REQUIRE_FALSE(mismatched.has_value());
     CHECK(mismatched.error().code == anim::ErrorCode::InvalidArgument);
 
-    const auto no_pelvis = anim::PhysicalCharacter::create(backend, other, anim::Pose{other}, {});
+    const auto no_pelvis = anim::PhysicalCharacter::create(world, other, anim::Pose{other}, {});
     REQUIRE_FALSE(no_pelvis.has_value());
     CHECK(no_pelvis.error().code == anim::ErrorCode::InvalidData);
-    CHECK(backend.ragdoll_count() == 0);
+    CHECK(world.articulation_count() == 0);
 
-    backend.set_full(true);
-    const auto full = anim::PhysicalCharacter::create(backend, skeleton, pose, {});
+    physics::World full_world = *physics::World::create({.capacity = {.bodies = 3}});
+    const auto full = anim::PhysicalCharacter::create(full_world, skeleton, pose, {});
     REQUIRE_FALSE(full.has_value());
     CHECK(full.error().code == anim::ErrorCode::CapacityExceeded);
 }
 
-TEST_CASE("A character destroys its backend ragdoll exactly once, however it was moved") {
+TEST_CASE("A character destroys its body exactly once, however it was moved") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::Pose pose{skeleton};
-    FakeBackend backend;
+    physics::World world = *physics::World::create();
     {
-        anim::Result<anim::PhysicalCharacter> first = anim::PhysicalCharacter::create(backend, skeleton, pose, {});
-        anim::Result<anim::PhysicalCharacter> second = anim::PhysicalCharacter::create(backend, skeleton, pose, {});
+        anim::Result<anim::PhysicalCharacter> first = anim::PhysicalCharacter::create(world, skeleton, pose, {});
+        anim::Result<anim::PhysicalCharacter> second = anim::PhysicalCharacter::create(world, skeleton, pose, {});
         REQUIRE(first.has_value());
         REQUIRE(second.has_value());
+        const physics::ArticulationId first_body = first->articulation();
+        const physics::ArticulationId second_body = second->articulation();
         anim::PhysicalCharacter moved{*std::move(first)};
         std::optional<anim::PhysicalCharacter> held{std::move(moved)};
-        CHECK(backend.ragdoll(0).destroy_count == 0);
-        *held = *std::move(second); // replaces the first character: its ragdoll goes
-        CHECK(backend.ragdoll(0).destroy_count == 1);
-        CHECK(backend.ragdoll(1).destroy_count == 0);
+        CHECK(world.articulation_count() == 2);
+        *held = *std::move(second); // replaces the first character: its body goes
+        CHECK_FALSE(world.contains(first_body));
+        CHECK(world.contains(second_body));
+        CHECK(world.articulation_count() == 1);
     }
-    CHECK(backend.ragdoll(0).destroy_count == 1);
-    CHECK(backend.ragdoll(1).destroy_count == 1);
+    CHECK(world.articulation_count() == 0); // a destroyed body twice would assert (a stale id)
 }

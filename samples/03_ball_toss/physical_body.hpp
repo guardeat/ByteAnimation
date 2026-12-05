@@ -7,6 +7,7 @@
 #include <bytee/anim/physical_character.hpp>
 #include <bytee/anim/pose.hpp>
 #include <bytee/math/mat.hpp>
+#include <bytee/physics/world.hpp>
 #include <bytee/samples/species.hpp>
 
 #include <optional>
@@ -31,10 +32,11 @@ private:
     math::Mat4 placed_;             // model space -> world
 
 public:
-    // A body standing in `pose` at `position` (on the ground) facing `heading`. Nothing when the species has no
-    // ragdoll or the world is full.
-    [[nodiscard]] static std::optional<PhysicalBody> create(const Species& species, anim::PhysicsBackend& backend,
-                                                            const anim::Pose& pose, math::Vec3 position, float heading,
+    // A body in `world` on `layer`, standing in `pose` at `position` (on the ground) facing `heading`. Nothing when
+    // the species has no ragdoll or the world is full.
+    [[nodiscard]] static std::optional<PhysicalBody> create(const Species& species, physics::World& world,
+                                                            physics::Layer layer, const anim::Pose& pose,
+                                                            math::Vec3 position, float heading,
                                                             const anim::ReactionOptions& reactions);
 
     PhysicalBody(const Species& species, anim::PhysicalCharacter character, const anim::Pose& pose);

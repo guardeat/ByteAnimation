@@ -41,20 +41,21 @@ struct Landing {
 
 } // namespace
 
-Result<PhysicalCharacter> PhysicalCharacter::create(PhysicsBackend& backend, const Skeleton& skeleton, const Pose& pose,
+Result<PhysicalCharacter> PhysicalCharacter::create(physics::World& world, const Skeleton& skeleton, const Pose& pose,
                                                     const math::Transform& placement,
                                                     const PhysicalCharacterOptions& options) {
     const Result<RagdollDesc> body = make_ragdoll_desc(skeleton, options.body);
     if (!body) {
         return std::unexpected{body.error()};
     }
-    return create(backend, skeleton, *body, pose, placement, options.reactions);
+    return create(world, skeleton, *body, pose, placement, options.reactions, options.layer);
 }
 
-Result<PhysicalCharacter> PhysicalCharacter::create(PhysicsBackend& backend, const Skeleton& skeleton,
+Result<PhysicalCharacter> PhysicalCharacter::create(physics::World& world, const Skeleton& skeleton,
                                                     const RagdollDesc& body, const Pose& pose,
-                                                    const math::Transform& placement, const ReactionOptions& options) {
-    Result<detail::Ragdoll> ragdoll = detail::Ragdoll::create(backend, skeleton, body, placement, pose);
+                                                    const math::Transform& placement, const ReactionOptions& options,
+                                                    physics::Layer layer) {
+    Result<detail::Ragdoll> ragdoll = detail::Ragdoll::create(world, skeleton, body, placement, pose, layer);
     if (!ragdoll) {
         return std::unexpected{std::move(ragdoll).error()};
     }

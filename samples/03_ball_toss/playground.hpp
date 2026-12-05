@@ -1,12 +1,11 @@
 #pragma once
 
-// The sample's own Jolt world, set up the way a game has it: the game initializes Jolt, owns a PhysicsSystem with its
-// own layers (scenery, balls, characters) and steps it. Characters live in it through anim::JoltBackend. Balls are
-// plain Jolt bodies; when one strikes a character's body, the impact is collected for the game to turn into a hit.
-
-#include <bytee/anim/physics_backend.hpp>
+// The game's physics world (BytePhysics, on Jolt): the game owns it, with its own collision layers (scenery, balls,
+// characters), and steps it at 60 Hz. Characters' bodies live in it; balls are plain bodies, and when one strikes a
+// character's body the contact event becomes an impact for the game to turn into a hit.
 #include <bytee/math/mat.hpp>
 #include <bytee/math/vec.hpp>
+#include <bytee/physics/world.hpp>
 
 #include <cstddef>
 #include <memory>
@@ -41,19 +40,19 @@ public:
     static constexpr float k_heavy_radius = 0.24f;
 
 private:
-    struct Impl; // Jolt types stay in playground.cpp
+    struct Impl; // the world, its layers, the balls
     std::unique_ptr<Impl> impl_;
 
 public:
-    // Initializes Jolt (one playground per process), builds the system, the ground (top at y = 0) and the level's
-    // blocks.
+    // Builds the world, the ground (top at y = 0) and the level's blocks.
     Playground();
     ~Playground();
     Playground(const Playground&) = delete;
     Playground& operator=(const Playground&) = delete;
 
-    // Where characters live. Every character must be destroyed before the playground.
-    [[nodiscard]] anim::PhysicsBackend& backend() noexcept;
+    // Where characters live, on character_layer(). Every character must be destroyed before the playground.
+    [[nodiscard]] physics::World& world() noexcept;
+    [[nodiscard]] physics::Layer character_layer() const noexcept;
 
     // Adds a ball; the oldest goes when there are too many.
     void throw_ball(BallKind kind, math::Vec3 position, math::Vec3 velocity);

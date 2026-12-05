@@ -30,9 +30,9 @@ private:
     math::Vec3 goal_; // where it wanders to, or what it flees from
 
 public:
-    // Nothing when the species has no ragdoll or the world is full.
-    [[nodiscard]] static std::unique_ptr<Fox> create(const Species& species, anim::PhysicsBackend& backend,
-                                                     math::Vec3 position, float heading);
+    // A fox whose body lives in `world` on `layer`. Nothing when the species has no ragdoll or the world is full.
+    [[nodiscard]] static std::unique_ptr<Fox> create(const Species& species, physics::World& world,
+                                                     physics::Layer layer, math::Vec3 position, float heading);
 
     Fox(const Species& species, math::Vec3 position, float heading);
     Fox(const Fox&) = delete;

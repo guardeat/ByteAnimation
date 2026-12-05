@@ -1,6 +1,6 @@
 // Fox Hunt: a small third-person game on ByteAnimation. The hunter (CesiumMan) aims with the mouse and holds the gun
 // out along the aim (two-bone IK); foxes wander, look around and flee (their own clips, inertialized switches); a shot
-// fox drops as a ragdoll (anim::PhysicalCharacter in a JoltWorld).
+// fox drops as a ragdoll (anim::PhysicalCharacter in a BytePhysics world).
 //   02_fox_hunt [--frames N]                           (--frames: an autopilot plays and the game exits after N frames)
 //   02_fox_hunt --screenshot out.ppm [--time seconds]  (no window: the autopilot plays that long, then one frame is
 //                                                       rendered at 1280x800 and written)

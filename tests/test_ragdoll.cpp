@@ -2,11 +2,11 @@
 // reading poses back, impulses).
 
 #include "support/joints.hpp"
+#include "support/physics.hpp"
 #include "support/print.hpp"
 #include "support/skeletons.hpp"
 
 #include <bytee/anim/detail/ragdoll.hpp>
-#include <bytee/anim/jolt_world.hpp>
 #include <bytee/anim/ragdoll.hpp>
 
 #include <doctest/doctest.h>
@@ -16,6 +16,7 @@
 
 namespace anim = bytee::anim;
 namespace math = bytee::math;
+namespace physics = bytee::physics;
 using bytee::tests::joint;
 using bytee::tests::model_of;
 using math::Vec3;
@@ -62,7 +63,7 @@ TEST_CASE("A ragdoll desc puts a capsule on every long bone, from the pelvis dow
 TEST_CASE("A ragdoll starts at the given pose and reads it back unchanged") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
-    anim::JoltWorld world;
+    physics::World world = bytee::tests::make_world();
     anim::Pose pose{skeleton};
     pose.rotations()[joint(skeleton, "left_knee")] = math::from_axis_angle(math::axis::x, 0.5f);
     const math::Transform placement{.translation = {2, 0.5f, -1},
@@ -82,8 +83,8 @@ TEST_CASE("A ragdoll starts at the given pose and reads it back unchanged") {
 TEST_CASE("A dropped ragdoll falls, lands on the ground and stays in one piece") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
-    anim::JoltWorld world;
-    REQUIRE(world.add_ground(0.0f).has_value());
+    physics::World world = bytee::tests::make_world();
+    REQUIRE(bytee::tests::add_ground(world).has_value());
     const math::Transform placement{.translation = {0, 0.5f, 0}};
     anim::detail::Ragdoll ragdoll =
         *anim::detail::Ragdoll::create(world, skeleton, desc, placement, anim::Pose{skeleton});
@@ -116,7 +117,7 @@ TEST_CASE("Impulses push the part they hit") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
     const auto head_after = [&](Vec3 impulse) {
-        anim::JoltWorld world{{.gravity = {}}};
+        physics::World world = bytee::tests::make_world({});
         anim::detail::Ragdoll ragdoll = *anim::detail::Ragdoll::create(world, skeleton, desc, {}, anim::Pose{skeleton});
         ragdoll.add_impulse(joint(skeleton, "head"), impulse);
         for (int frame = 0; frame < 20; ++frame) {
@@ -136,7 +137,7 @@ TEST_CASE("Ragdolls are refused for other skeletons, and set_pose teleports") {
     const anim::Skeleton skeleton = bytee::tests::humanoid();
     const anim::Skeleton other = bytee::tests::chain(11, {});
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
-    anim::JoltWorld world;
+    physics::World world = bytee::tests::make_world();
     CHECK(anim::detail::Ragdoll::create(world, other, desc, {}, anim::Pose{other}).error().message ==
           "ragdoll desc: made for another skeleton");
 

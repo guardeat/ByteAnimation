@@ -3,7 +3,6 @@
 // A fox: wanders the field, stops to look around, flees from the hunter, and drops as a ragdoll when shot.
 
 #include <bytee/anim/character.hpp>
-#include <bytee/anim/jolt_world.hpp>
 #include <bytee/anim/physical_character.hpp>
 #include <bytee/math/mat.hpp>
 #include <bytee/samples/species.hpp>
@@ -42,7 +41,7 @@ private:
 public:
     static constexpr float k_field_radius = 16.0f; // meters: foxes stay inside this circle
 
-    Fox(const Species& species, anim::PhysicsBackend& world, math::Vec3 position, float heading, std::mt19937& random);
+    Fox(const Species& species, physics::World& world, math::Vec3 position, float heading, std::mt19937& random);
     Fox(const Fox&) = delete;
     Fox& operator=(const Fox&) = delete;
 

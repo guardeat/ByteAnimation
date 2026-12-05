@@ -1,6 +1,7 @@
 #include "physics_mode.hpp"
 
 #include <bytee/math/transform.hpp>
+#include <bytee/samples/ground.hpp>
 
 #include <cmath>
 #include <utility>
@@ -12,8 +13,8 @@ std::optional<PhysicsMode> PhysicsMode::start(const anim::Skeleton& skeleton, co
     // A human (1.75 m) weighs about 70 kg; smaller and larger characters by volume.
     const float height = desc.size * desc.meters_per_unit;
     const float mass = 70.0f * std::pow(height / 1.75f, 3.0f);
-    auto world = std::make_unique<anim::JoltWorld>();
-    if (!world->add_ground(0.0f)) {
+    auto world = std::make_unique<physics::World>(*physics::World::create());
+    if (!add_ground(*world)) {
         return std::nullopt;
     }
     anim::Result<anim::PhysicalCharacter> character = anim::PhysicalCharacter::create(
@@ -25,7 +26,7 @@ std::optional<PhysicsMode> PhysicsMode::start(const anim::Skeleton& skeleton, co
     return std::optional<PhysicsMode>{std::in_place, std::move(world), *std::move(character), desc};
 }
 
-PhysicsMode::PhysicsMode(std::unique_ptr<anim::JoltWorld> world, anim::PhysicalCharacter character,
+PhysicsMode::PhysicsMode(std::unique_ptr<physics::World> world, anim::PhysicalCharacter character,
                          const PhysicsModeDesc& desc) noexcept
     : world_(std::move(world))
     , character_(std::move(character))
@@ -39,7 +40,7 @@ void PhysicsMode::hit(anim::JointIndex joint, float speed) {
 
 math::Mat4 PhysicsMode::update(anim::Pose& pose, float seconds) {
     character_.update(pose, seconds);
-    world_->step(seconds);
+    stepper_.advance(*world_, seconds);
     character_.read_pose(pose);
     const math::Transform& placement = character_.placement();
     return math::to_mat4(

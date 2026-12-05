@@ -2,7 +2,7 @@
 
 ByteAnimation is a professional character animation library in C++23 for the ByteEngine family (namespace
 `bytee::anim`): skeletons, clips, a composable pose algebra, smooth transitions, goals (IK) and **physics-driven
-animation** — every pose carries a per-joint stiffness that drives a powered ragdoll (Jolt). It is easy to use, fast,
+animation** — every pose carries a per-joint stiffness that drives a powered ragdoll (BytePhysics). It is easy to use, fast,
 and standalone: the core depends only on ByteMath. **Performance is a primary goal.**
 
 - Design: `docs/architecture.md`
@@ -23,15 +23,14 @@ and standalone: the core depends only on ByteMath. **Performance is a primary go
 - Code touching object lifetimes is verified under ASan+UBSan; anything claiming thread safety also under TSan.
 
 ## Architecture rules (non-negotiable)
-1. Layering: `bytee::math` (ByteMath) ← `anim` core ← `anim_physics` (engine-independent: `PhysicsBackend`,
-   `PhysicalCharacter`) ← `anim_physics_jolt` (Jolt behind the backend) ← tools / samples / user code. Lower layers
-   never include higher ones. The core has **no dependency besides ByteMath and the standard library**; only
-   `anim_physics_jolt` knows Jolt.
-2. Third-party code (Jolt, cgltf, ByteRender, doctest) is linked `PRIVATE` to the module that needs it and never
+1. Layering: `bytee::math` (ByteMath) ← `anim` core ← `anim_physics` (`PhysicalCharacter` on BytePhysics' API,
+   `bytee::physics`) ← tools / samples / user code, which link one BytePhysics implementation (`bytee::physics_jolt`,
+   or `bytee::physics_fake` for logic tests). Lower layers never include higher ones. The core has **no dependency
+   besides ByteMath and the standard library**; nothing in ByteAnimation knows Jolt.
+2. Third-party code (cgltf, ByteRender, doctest) is linked `PRIVATE` to the module that needs it and never
    appears in core headers. **ByteRender is used only by samples and visual tests**; it does not depend on ByteMath
    or ByteAnimation.
-3. **No static classes, no singletons, no global mutable state.** Every object is an instance. Sole exception: Jolt's
-   process-wide registry in the physics module, hidden behind a reference-counted lease (architecture §10).
+3. **No static classes, no singletons, no global mutable state.** Every object is an instance.
 4. **Shared data is immutable; per-character state is small.** Skeletons, clips and compiled pose programs are built
    once, never change, and are shared (by reference) across characters and threads. Each character owns only its
    instance state (times, weights, poses).
@@ -40,8 +39,6 @@ and standalone: the core depends only on ByteMath. **Performance is a primary go
 6. **A pose is transform + stiffness per joint.** Every operation that produces or combines poses defines what it
    does to stiffness.
 7. No virtual dispatch on hot paths. Polymorphism in pose programs is data (compiled instructions), not vtables.
-   Documented exception: `PhysicsBackend` — two virtual calls per physical character per frame (`drive`, `read`),
-   each carrying the whole ragdoll, at the frame boundary (architecture §10).
 8. Data errors (bad files, invalid hierarchies) return `Result<T>` (`std::expected<T, Error>`); programmer errors
    assert.
 
@@ -85,7 +82,7 @@ and standalone: the core depends only on ByteMath. **Performance is a primary go
 | sample | one entry of a blend space (a position and a motion) — never "sample" for sampling a clip inside programs |
 | layer | a program played over a character's base motion |
 | ragdoll | a character's physics bodies, one per part (a joint with a body), and the constraints between them |
-| backend | a physics engine behind `PhysicsBackend` (`JoltWorld`, `JoltBackend`, or the user's own) |
+| world | a BytePhysics `physics::World` the game owns and steps; a physical character's body is an articulation in it |
 | physical character | a character whose pose drives a ragdoll and reacts: hit, falling, lying, getting up (`PhysicalCharacter`) |
 
 ## Performance rules

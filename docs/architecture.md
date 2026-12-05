@@ -10,8 +10,8 @@
   root motion, events, retargeting, goals, powered ragdoll, hit reactions, getting up; later motion matching.
 - **Fast and scalable.** Shared immutable data, small per-character state, structure-of-arrays poses, no allocation
   while evaluating, characters independent of each other (parallel by construction).
-- **Standalone core.** Only ByteMath and the standard library; physics (Jolt), importing (cgltf) and rendering
-  (ByteRender) live in separate modules.
+- **Standalone core.** Only ByteMath and the standard library; physics (on BytePhysics), importing (cgltf) and
+  rendering (ByteRender) live in separate modules.
 
 ## 2. Modules and layout
 ```
@@ -19,12 +19,11 @@ bytee::math (ByteMath, sibling directory)
    ↑
 bytee::anim            core: skeleton, pose, clips, pose algebra, character, goals       (step 1+)
    ↑
-bytee::anim_physics    physical characters, any engine: PhysicsBackend, PhysicalCharacter (steps 12-14, R4)
-   ↑
-bytee::anim_physics_jolt  Jolt behind PhysicsBackend: JoltWorld, JoltBackend (Jolt, private)
+bytee::anim_physics    physical characters on BytePhysics' API (bytee::physics): PhysicalCharacter (steps 12-14, M1)
+                       (a program links one BytePhysics implementation: bytee::physics_jolt or bytee::physics_fake)
 bytee::anim_importer   glTF → skeleton, skins, clips (cgltf, private)                     (step 4)
                        (both depend on the core only; neither on the other)
-samples/               ByteRender samples (01_clip_player, 02_fox_hunt; shared samples/common) (step 5, R7)
+samples/               ByteRender samples (01_clip_player, 02_fox_hunt, 03_ball_toss; shared samples/common)
 ```
 ```
 include/bytee/anim/          public API (one concept per header)
@@ -51,14 +50,9 @@ include/bytee/anim/          public API (one concept per header)
 importer/
   include/bytee/anim/gltf.hpp   import_gltf → GltfAsset { skeleton, skins, clips }
 physics/
-  include/bytee/anim/physics_backend.hpp PhysicsBackend: what a physics engine provides (per ragdoll, spans)
   include/bytee/anim/physical_character.hpp  PhysicalCharacter: hits, falling, lying, getting up
   include/bytee/anim/ragdoll.hpp         RagdollDesc / make_ragdoll_desc / validate_ragdoll_desc
-  include/bytee/anim/detail/ragdoll.hpp  internal: one character's ragdoll in a backend (pose <-> bodies)
-physics_jolt/
-  include/bytee/anim/jolt_world.hpp      JoltWorld: a Jolt world of its own (PhysicsBackend)
-  include/bytee/anim/jolt_backend.hpp    JoltBackend: ragdolls in a game's own Jolt system (PhysicsBackend)
-  src/jolt_ragdolls.hpp                  the ragdolls of one Jolt system (build, drive, read, place)
+  include/bytee/anim/detail/ragdoll.hpp  internal: one character's articulation in a world (pose <-> parts)
 src/                    implementations, plus private headers:
   validation.hpp        every data rule for clips and skeletons (ClipBuilder, Clip annotations, the archive)
   binary_io.hpp         bounds-checked little-endian reader / writer for the archive
@@ -324,59 +318,25 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
 - Later: whole-body / multi-joint chains (FABRIK / CCD), look-at distributed over spine and neck, hand-on-object
   with orientation targets.
 
-## 10. Physics (`bytee::anim_physics`, `bytee::anim_physics_jolt`)
-Two layers — a translation layer between animation and physics engines:
-- **`bytee::anim_physics`** depends on the core only. Users program against animation concepts: a
+## 10. Physics (`bytee::anim_physics`, on BytePhysics)
+A translation layer between animation and physics:
+- **`bytee::anim_physics`** depends on the core and on **BytePhysics' API** (`bytee::physics`, sibling directory
+  `BYTEE_ANIM_BYTEPHYSICS_DIR`) — never on an engine. Users program against animation concepts: a
   **`PhysicalCharacter`** (a body holding its animation with stiffness; hits, falls, lies, gets up) built from a
-  ragdoll description, simulated by a **`PhysicsBackend`**.
-- **`PhysicsBackend`** (`physics_backend.hpp`) is what an engine provides, per ragdoll, in world meters:
-  `create_ragdoll(RagdollBuild{bodies, motors})` → `RagdollHandle` (strong id), `destroy_ragdoll`, `drive(handle,
-  span<BodyDrive>)` (each body's target — the root's world transform, the others' rotation relative to their parent —
-  and stiffness), `read(handle, span<Transform>)`, `teleport`, `add_impulse`, `max_speed`, `is_asleep`. The backend
-  never steps: whoever owns the world does, between a character's `update` and `read_pose`. **Documented exception
-  to "no virtual dispatch on hot paths"**: a character makes two virtual calls per frame (`drive`, `read`), each
-  carrying the whole ragdoll — at the frame boundary, never inside sampling, blending or solving.
-- **`bytee::anim_physics_jolt`** implements the backend with Jolt Physics (v5.6.0, FetchContent, SHA-256 pinned),
-  linked privately: no Jolt type appears in its headers; `physics_jolt/src/jolt.hpp` holds the includes, collision
-  layers and conversions. Built without its tools, GPU compute, debug renderer, profiler or floating-point exception
-  traps; on macOS its archive is created without ar's symbol table step so empty object files do not warn.
-- A game with another engine (or its own world) implements `PhysicsBackend` itself; tests use a scripted fake.
-
-- **`JoltWorld{gravity, time_step, max_bodies}`** (meters; a time step that is not positive asserts): a Jolt system of
-  its own with a single-threaded job system (the simulation runs on the calling thread; deterministic for the same
-  inputs; no internal threads), `add_ground` / `add_box` (`Result`: `CapacityExceeded` when the world is full),
-  `step(seconds)` in fixed steps (at most 8 per call; a long hitch drops time, keeping at most one step owed). Its
-  ragdolls live in `detail::JoltRagdolls` (one per Jolt system: a slot list of Jolt ragdolls with their motors;
-  building them from `RagdollBuild`s). A world outlives its characters.
-- **Jolt's process-wide registry** (allocator hooks, type factory) is the module's single exception to "no global
-  state": a reference-counted lease (`detail::JoltRuntime`) held by every `JoltWorld` (never by a `JoltBackend`);
-  users never see it. Jolt's
-  trace messages go to stderr, so the zero-noise checks catch them.
-- **`JoltBackend{system, {object_layer}}`** (`jolt_backend.hpp`, R4e): characters in a Jolt `PhysicsSystem` the
-  **game** owns, so they live in the game's existing world. The game owns everything Jolt: initialization and shutdown
-  (`RegisterDefaultAllocator`, `Factory::sInstance`, `RegisterTypes`, the trace hook), the system and its broad-phase
-  / object layers and filters, its scenery, and stepping (`PhysicsSystem::Update`, between characters' `update` and
-  `read_pose`). The backend takes **no `JoltRuntime` lease** and never touches Jolt's allocator, factory or trace; so
-  a game that initializes Jolt itself must not also use a `JoltWorld` in the same process (its lease would initialize
-  and release Jolt's registry under the game). Ragdoll bodies are dynamic bodies on the given `object_layer` (the
-  game's layer for moving bodies; the game's filters decide what they hit); the desc holds it as `std::uint32_t`
-  because Jolt's `ObjectLayer` is 16 or 32 bits (`JPH_OBJECT_LAYER_BITS`): a value that does not fit, or Jolt's
-  invalid layer, asserts. The public header forward-declares `JPH::PhysicsSystem` instead of including Jolt — valid
-  because Jolt v5.6.0's namespace is the fixed `JPH` (no option renames it); the game's Jolt must be the same build
-  as ours (`bytee_anim_fetch_jolt` reuses an existing `Jolt` target). Non-copyable, non-movable (characters refer to
-  it); destroying it removes the ragdolls still there (bodies and root anchors) from the system. **Threading**: every
-  call (create, drive, read, teleport, impulses, destroy) happens outside the game's `PhysicsSystem::Update`, one
-  thread at a time.
-- **Ragdolls in a shared system.** `detail::JoltRagdolls` works with any system and layer: it is given both, adds the
-  root anchors (a six-axis constraint to `Body::sFixedToWorld`) to that system and removes them with the ragdoll.
-  Each ragdoll's collision group id (which filters its parent / child pairs and must be unique in the system) is its
-  root body's id, unique among live bodies, so any number of backends can share one system without a shared counter.
-  A game whose own bodies use a `GroupFilterTable` with group ids of its own could clash with these ids; groups of
-  other kinds are unaffected.
-- **Single precision only.** Positions cross into Jolt as `Vec3` where Jolt takes `RVec3` (body and constraint
-  positions in `jolt_ragdoll_build.cpp`, `RVec3::sZero()` in `teleport`, `Vec3(root)` when reading a pose in
-  `jolt_ragdolls.cpp`); that is the same type only without `JPH_DOUBLE_PRECISION`, so `jolt.hpp` refuses a double
-  precision Jolt at compile time. Supporting one needs those conversions done in `RVec3` and verified.
+  ragdoll description, its body an **articulation** in a `physics::World` the game owns and steps.
+- The engine is chosen when the program links (BytePhysics' build-time implementation, its architecture §4):
+  games, samples, the Jolt tests and the benchmarks link `bytee::physics_jolt`; logic tests link
+  `bytee::physics_fake`, scripted through `<bytee/physics/fake.hpp>`. There is no virtual dispatch anywhere:
+  `PhysicsBackend`, `JoltWorld`, `JoltBackend` and `anim_physics_jolt` were removed (migration M1); Jolt, its registry
+  and its build settings are BytePhysics' business now.
+- One character's frame is two calls into the world, whole articulations at a time: `World::drive` (a span of
+  `PartDrive`s) before the step, `World::read` (a span of transforms) after. The world steps between them, in fixed
+  steps when the game uses `physics::FixedStepper` (as the samples do).
+- A character's body lives on the layer the game gives it (`PhysicalCharacterOptions::layer`); its parts are bodies
+  of the world, so contact events name them (`physics::PartRef`: `PhysicalCharacter::articulation()`,
+  `part_joint(part)`) and queries can ignore them (`QueryFilter::ignore_articulation`).
+- Parts keep the friction ByteAnimation's ragdolls always had (0.2); BytePhysics evens out extreme mass ratios
+  between parts (Jolt's ragdoll stabilization), as the old Jolt backend did.
 - **`make_ragdoll_desc(skeleton, {meters_per_unit, total_mass, min_bone_fraction, radius_fraction, swing_limit,
   twist_limit})`** → `RagdollDesc` (plain data, editable): the pelvis is the first joint with two or more children
   (root and armature nodes above it get no body); below it every bone of at least the minimum length becomes a capsule
@@ -388,8 +348,10 @@ Two layers — a translation layer between animation and physics engines:
 - **`validate_ragdoll_desc(skeleton, desc)`** (one function, separate from building the bodies; creating a character
   runs it): one root part first, parents before children and up the skeleton, one part per joint, finite capsules with a
   radius, positive masses, limits in range, sensible settings — errors name the part and the problem.
-- **`detail::Ragdoll`** (internal; move-only; destroys its backend ragdoll): the math between poses and bodies,
-  backend-agnostic. Each body's transform *is* its joint's transform (the capsule is offset along the bone), so poses
+- **`detail::Ragdoll`** (internal; move-only; destroys its articulation): the math between poses and the
+  articulation's parts, and the conversion of a `RagdollDesc` into a `physics::ArticulationDesc` (capsules with their
+  offset along the bone, swing-twist or hinge limits in the part's frame, the motors' springs). Each part's transform
+  *is* its joint's transform (the capsule is offset along the bone), so poses
   map both ways without extra frames. `set_pose(pose, placement)` teleports; `read_pose(pose, placement)` writes the
   simulated transforms of part joints into a pose and keeps the given (animated) local transforms of other joints;
   `drive(target, placement)`, `add_impulse(joint, impulse)`, `part_of(joint)`, `max_speed`, `is_asleep`. The
@@ -404,11 +366,11 @@ Two layers — a translation layer between animation and physics engines:
   Options: `hinges`, `hinge_bend`, `hinge_extension`, `forward`.
 - **Stiffness motors** (`detail::Ragdoll::drive(target, placement)`, once per frame before the world steps): every part's joint motor
   pulls the part's rotation relative to its parent part toward the target pose's; the spring frequency is the joint's
-  stiffness × `RagdollDesc::motors.frequency` (20 Hz, below Jolt's limit of half the step rate; critically damped by
-  default, `motors.damping`), stiffness 0 turns the motor off. The root part has no joint above it: a six-axis
-  constraint to the fixed world (`detail::RootAnchor`, framed at the root's transform at creation) carries motors
+  stiffness × `RagdollDesc::motors.frequency` (20 Hz, below half the step rate; critically damped by
+  default, `motors.damping`), stiffness 0 turns the motor off. The root part has no joint above it: BytePhysics anchors
+  every articulation's root to the world with a six-axis joint (framed at the root's transform at creation) that carries motors
   of the same kind toward the root's target transform (1: held in place, sagging millimeters under the body's weight;
-  0: free). Every drive is a Jolt constraint motor, so the solver resolves them together with the joints: root
+  0: free). Every drive is a constraint motor, so the solver resolves them together with the joints: root
   controllers applied from outside the solver (setting velocities or impulses once per frame) fought the joints and
   either sagged centimeters or oscillated, and were rejected. Motors are mass-normalized springs, so the same
   stiffness feels the same on any character.
@@ -416,7 +378,7 @@ Two layers — a translation layer between animation and physics engines:
   each joint between its simulated and animated transform by its stiffness (hides motor lag where the pose is held,
   keeps the simulation where it is limp).
 - **`PhysicalCharacter`** (`physical_character.hpp`, step 14 as `Reactions`, renamed in R4):
-  `PhysicalCharacter::create(backend, skeleton, pose, placement, {body: RagdollOptions, reactions: ReactionOptions})`
+  `PhysicalCharacter::create(world, skeleton, pose, placement, {body: RagdollOptions, reactions: ReactionOptions, layer})`
   (or with an edited `RagdollDesc`) owns its ragdoll; the character's forward comes from the description. Each frame:
   `update(animated, seconds)` before the world steps, `read_pose(out)` after; `mass()`, `is_asleep()`,
   `hit_factor(joint)`. States (`ReactionState`):
@@ -458,20 +420,20 @@ Two layers — a translation layer between animation and physics engines:
   `BYTEE_ANIM_BUILD_PHYSICS`, `BYTEE_ANIM_BUILD_PHYSICS_JOLT`, `BYTEE_ANIM_BUILD_SAMPLES`, `BYTEE_ANIM_BUILD_TESTS`,
   `BYTEE_ANIM_BUILD_BENCHMARKS`, `BYTEE_ANIM_DOWNLOAD_ASSETS`, `BYTEE_ANIM_SANITIZE`, `BYTEE_ANIM_BYTEMATH_DIR`,
   `BYTEE_ANIM_BYTERENDER_DIR`.
-- Jolt is compiled optimized in Debug too (D4): unoptimized, it dominated every debug physics test and sample frame.
-  Our own code stays unoptimized there; sanitizers still cover Jolt's code.
+- Jolt (built by BytePhysics) is compiled optimized in Debug too: unoptimized, it dominated every debug physics test
+  and sample frame. Our own code stays unoptimized there; sanitizers still cover Jolt's code.
 - Offline builds: `BYTEE_ANIM_DOWNLOAD_ASSETS=OFF` skips the Khronos models (the importer tests on them are left out;
   the samples need them). The other dependencies are FetchContent downloads, which an offline build provides through
   `FETCHCONTENT_SOURCE_DIR_<NAME>`.
 - doctest unit tests, one executable per module (`bytee_anim_core_tests`, `bytee_anim_importer_tests`,
-  `bytee_anim_physics_logic_tests`, `bytee_anim_physics_tests`), each linking only its module, plus
-  `bytee_anim_physics_jolt_backend_tests` (links Jolt itself to play a game owning its Jolt system: `JoltBackend` in it,
-  and the `PhysicsBackend` contract checked directly on both `JoltWorld` and `JoltBackend`); one ctest entry per test
+  `bytee_anim_physics_logic_tests`, `bytee_anim_physics_tests`), each linking only its module (and one BytePhysics
+  implementation for the physics ones); one ctest entry per test
   file (doctest's source-file filter; an entry that selects no test fails). Every public function is exercised by a
   test that checks its result, errors by their documented `ErrorCode`. Shared helpers in `tests/support/`
   (`joint()` fails the test for an unknown name, `model_of`, `max_rotation_error`, test skeletons, random poses, small
   clips and compiling (`programs.hpp`), physics fixtures: fixed 60 Hz frames, `joint_in_world`, a reacting humanoid
-  `ReactionScene`, a game's own Jolt system `GameWorld` (`jolt_game.hpp`)). Files a test writes go to the
+  `ReactionScene`, worlds with ground and boxes (`physics.hpp`), a character in a fake world `FakeScene`
+  (`fake_character.hpp`)). Files a test writes go to the
   build directory. Property tests on random inputs use fixed seeds; golden runtime-format files of every version the
   loader accepts are in `tests/data/`. Death tests: one executable (`bytee_anim_death_tests`) runs the case named by its
   argument, one ctest entry per case; cases for library asserts run only where the library has asserts (single-config
@@ -482,8 +444,9 @@ Two layers — a translation layer between animation and physics engines:
   allocator. After a warm-up frame they check that `Character::update` (synced blend space, masked blend, masked layer,
   root motion, events, a goal, an inertialized switch), `ProgramState` (update, evaluate, clip weights, joint deltas),
   `Goals::apply` (two-bone, look-at, foot placement), the pose algebra and `Inertializer`, and `Ragdoll::drive` /
-  `read_pose`, `PhysicalCharacter::update` / `read_pose` and `JoltWorld::step` allocate nothing. Jolt's own allocations go
-  through its allocator hooks (malloc), which the count does not see. The replacement works under ASan and TSan too
+  `read_pose`, `PhysicalCharacter::update` / `read_pose` and `World::step` allocate nothing. Jolt's own allocations go
+  through its allocator hooks (malloc), which the count does not see (BytePhysics' own allocation tests count them:
+  its broad phase allocates a little during steps, an accepted exception there). The replacement works under ASan and TSan too
   (the sanitizer runtimes intercept malloc / free below it); a test checks that every kind of `new` is counted, so a
   replacement that stopped taking effect would fail instead of passing silently.
 - Threading test (`test_threads.cpp`, run under the `tsan` preset): 8 characters sharing one program (synced blend
@@ -495,17 +458,18 @@ Two layers — a translation layer between animation and physics engines:
   Fox (CC0 / CC-BY 4.0, PixelMannen / @tomkranis / @AsoboStudio / @scurest), RiggedSimple and RiggedFigure
   (CC-BY 4.0).
 - Option `BYTEE_ANIM_BUILD_IMPORTER` (default on) builds the importer and fetches cgltf (pinned, SHA-256).
-- Options `BYTEE_ANIM_BUILD_PHYSICS` (default on: the engine-independent physics module) and
-  `BYTEE_ANIM_BUILD_PHYSICS_JOLT` (default on: the Jolt backend, fetches Jolt; samples need it); physics tests
+- Options `BYTEE_ANIM_BUILD_PHYSICS` (default on: the physics module, adding BytePhysics from
+  `BYTEE_ANIM_BYTEPHYSICS_DIR` without its tests or benchmarks) and `BYTEE_ANIM_BUILD_PHYSICS_JOLT` (default on:
+  BytePhysics' Jolt implementation, which fetches Jolt, for the Jolt tests, benchmarks and samples); physics tests
   (`test_physics_world.cpp`, `test_ragdoll.cpp`, `test_ragdoll_motors.cpp`, `test_ragdoll_shapes.cpp`,
   `test_reaction_states.cpp`, `test_reactions.cpp`) form `bytee_anim_physics_tests` (white-box where they test the
-  internal `detail::Ragdoll` against a `JoltWorld`; with `BYTEE_ANIM_BUILD_PHYSICS_JOLT`). PhysicalCharacter's
-  reaction logic is tested without any engine in `bytee_anim_physics_logic_tests` (`test_physical_character.cpp`,
-  `test_physical_character_falls.cpp`; links only `bytee::anim_physics`, built with `BYTEE_ANIM_BUILD_PHYSICS`): a
-  scripted `FakeBackend` (`tests/support/fake_backend.hpp`) records every call per ragdoll (the bodies built, the last
-  drive, teleports, impulses, destroys) and returns the state the test sets (body transforms, the fastest body's
-  speed, sleep, a full world), so drive targets and stiffness are checked exactly frame by frame (1/8 s frames and
-  binary-fraction options) — and a backend other than Jolt is shown to plug in.
+  internal `detail::Ragdoll` in a world; linking `bytee::physics_jolt`). PhysicalCharacter's reaction logic is tested
+  without any engine in `bytee_anim_physics_logic_tests` (`test_physical_character.cpp`,
+  `test_physical_character_falls.cpp`; linking `bytee::physics_fake`): in BytePhysics' fake world nothing is
+  simulated, so parts are where the test puts them (`FakeScene` moves them as the motors would, or rigidly, and sets
+  their speed and sleep); drives are read back (`physics::fake::last_drive`, `drive_count`, `teleport_count`) and
+  impulses seen as exact velocity changes, so drive targets and stiffness are checked exactly frame by frame (1/8 s
+  frames and binary-fraction options).
 - Benchmarks (`benchmarks/`, option `BYTEE_ANIM_BUILD_BENCHMARKS`): one executable, `bytee_anim_benchmarks`, one
   source file per module on a shared harness (`harness.hpp`: best of 5 runs, nanoseconds per unit of work; every
   benchmark returns a checksum of its outputs into a volatile sink, so no measured work can be optimized away) and
@@ -514,8 +478,8 @@ Two layers — a translation layer between animation and physics engines:
   and `add_pose_delta` with and without a mask, `Inertializer::update` after a transition. `bench_motion.cpp`: a
   synced 1D blend space (3 clips with sync markers), a `Character` with a masked layer. `bench_goals.cpp`: foot
   placement (2 legs). `bench_archive.cpp`: `load_clip`. `bench_physics.cpp` (with `BYTEE_ANIM_BUILD_PHYSICS_JOLT`):
-  256 animated `PhysicalCharacter`s in one `JoltWorld`, per character and frame the cost of `update` + `read_pose`
-  (the backend's two virtual calls, §10) and of `JoltWorld::step`, timed separately. Run for numbers with
+  256 animated `PhysicalCharacter`s in one BytePhysics world on Jolt, per character and frame the cost of `update` +
+  `read_pose` (one drive and one read call each, §10) and of `World::step`, timed separately. Run for numbers with
   `cmake --build --preset release && build/release/bin/bytee_anim_benchmarks`; `--quick` (100 characters, 8 physical
   ones, one run) is registered in ctest as `bytee_anim_benchmarks.quick` (label `benchmark`; exclude with
   `ctest -LE benchmark`), judged by exit code. Output is the result lines only.
@@ -535,16 +499,18 @@ Two layers — a translation layer between animation and physics engines:
   `samples/common/shaders`. Cameras stay in their samples (each has one: orbit, follow).
 - `02_fox_hunt [--frames N] | --screenshot out.ppm [--time s]`: a small third-person game. The hunter (CesiumMan)
   walks with WASD, aims with the mouse and holds a gun out along the aim (two-bone IK); foxes survey, wander and flee
-  (their clips, inertialized switches); a shot fox drops as a ragdoll (a `PhysicalCharacter` in a `JoltWorld`, knocked down, limp so it sleeps).
+  (their clips, inertialized switches); a shot fox drops as a ragdoll (a `PhysicalCharacter` in the game's BytePhysics world, stepped at 60 Hz by a
+  `FixedStepper`, knocked down, limp so it sleeps).
   The HUD shows the score and the per-phase update cost; `--frames` runs an autopilot.
 - `03_ball_toss [--frames N] | --screenshot out.ppm [--time s]`: character control with an independent upper body,
   and physical reactions. The thrower's legs play the walk clip facing the movement (walking backward when backing
   away from the aim; standing still, the feet turn only once the torso has twisted 70°); its upper body is a masked
   layer (the walk clip held still: no arm swing), look-at goals on the spine, chest and head turning the torso to the
   aim, and two-bone IK winding the right arm up and throwing (hold, release; a heavy ball on the right button; the
-  arc is drawn while winding up). The sample owns its Jolt world, as a game would (`playground.cpp`: Jolt's registry,
-  layers, ground, crates, balls) and puts every character in it through `JoltBackend`; a contact listener turns a
-  ball striking a character's body into `PhysicalCharacter::hit` on the nearest joint (stagger, or fall, lie and get
+  arc is drawn while winding up). The sample owns its physics world, as a game would (`playground.cpp`: a BytePhysics
+  world with its layers — scenery, balls, characters — ground, crates and continuous-collision balls, stepped at 60 Hz)
+  with every character's body on the characters layer and no Jolt in its code; a ball's contact event with a
+  character's body becomes `PhysicalCharacter::hit` on the nearest joint (stagger, or fall, lie and get
   up), resting balls trip passing foxes, and "loose arms" (E) drops the arms' stiffness so they swing physically. The
   HUD toggles the layer, the torso aim and the loose arms to compare.
 - `01_clip_player [model.glb] [--frames N]`: plays the clips of a skinned glTF character (default: the Khronos
@@ -560,7 +526,7 @@ Two layers — a translation layer between animation and physics engines:
   — all driven by an `anim::Character`,
   play / pause / loop / speed, a timeline to scrub, and a stiffness
   scale (the ragdoll's motor strength). Orbit camera. `Player` composes `ClipPlayback` (the program built from the
-  chosen clips, the timeline), `LookAt`, `PhysicsMode` (its own `JoltWorld` + `PhysicalCharacter`), an `EventLog`
+  chosen clips, the timeline), `LookAt`, `PhysicsMode` (its own BytePhysics world + `FixedStepper` + `PhysicalCharacter`), an `EventLog`
   and the skeleton lines.
   `--frames N` exits after N frames and also switches model and clip on the way (automated runs).
 - `01_clip_player [model.glb] --screenshot out.ppm [--time t]`: no window; renders one frame offscreen and writes

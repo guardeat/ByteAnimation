@@ -59,13 +59,15 @@ anim::Result<std::unique_ptr<Game>> Game::create(const std::filesystem::path& as
         meshes.blocks.push_back(*mesh);
     }
     auto game = std::make_unique<Game>(std::move(playground), *std::move(thrower), *std::move(fox), std::move(meshes));
-    game->thrower_ = Thrower::create(game->thrower_species_, game->playground_->backend(), {});
+    Playground& playground_ref = *game->playground_;
+    game->thrower_ =
+        Thrower::create(game->thrower_species_, playground_ref.world(), playground_ref.character_layer(), {});
     for (int i = 0; i < k_fox_count && game->thrower_; ++i) {
         const float slot = static_cast<float>(i);
         const float angle = 2.0f * std::numbers::pi_v<float> * slot / static_cast<float>(k_fox_count);
         const math::Vec3 position = math::Vec3{std::sin(angle), 0.0f, std::cos(angle)} * (4.0f + 0.6f * slot);
         std::unique_ptr<Fox> fox_instance =
-            Fox::create(game->fox_species_, game->playground_->backend(), position, angle);
+            Fox::create(game->fox_species_, playground_ref.world(), playground_ref.character_layer(), position, angle);
         if (!fox_instance) {
             return anim::make_error(anim::ErrorCode::InvalidData, "cannot build a fox's body");
         }

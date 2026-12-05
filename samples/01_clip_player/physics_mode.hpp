@@ -3,12 +3,13 @@
 // The clip player's physics mode: the character becomes a powered ragdoll that reacts (hits, falls, gets up) in its
 // own small physics world with the ground at y = 0. Its motors are as strong as the animation's stiffness.
 
-#include <bytee/anim/jolt_world.hpp>
 #include <bytee/anim/physical_character.hpp>
 #include <bytee/anim/pose.hpp>
 #include <bytee/anim/skeleton.hpp>
 #include <bytee/math/mat.hpp>
 #include <bytee/math/vec.hpp>
+#include <bytee/physics/fixed_stepper.hpp>
+#include <bytee/physics/world.hpp>
 
 #include <memory>
 #include <optional>
@@ -23,7 +24,9 @@ struct PhysicsModeDesc {
 
 class PhysicsMode {
 private:
-    std::unique_ptr<anim::JoltWorld> world_; // declared first: the character's body lives in it
+    // Declared first: the character's body lives in it. Held by pointer: the character refers to the world object.
+    std::unique_ptr<physics::World> world_;
+    physics::FixedStepper stepper_; // 60 Hz steps, whatever the frame rate
     anim::PhysicalCharacter character_;
     float meters_per_unit_;
     math::Vec3 facing_;
@@ -33,7 +36,7 @@ public:
     [[nodiscard]] static std::optional<PhysicsMode> start(const anim::Skeleton& skeleton, const anim::Pose& pose,
                                                           const PhysicsModeDesc& desc);
 
-    PhysicsMode(std::unique_ptr<anim::JoltWorld> world, anim::PhysicalCharacter character,
+    PhysicsMode(std::unique_ptr<physics::World> world, anim::PhysicalCharacter character,
                 const PhysicsModeDesc& desc) noexcept;
     PhysicsMode(PhysicsMode&&) noexcept = default;
     // Assigning would replace the world before the character whose body lives in it: reset, then start again.

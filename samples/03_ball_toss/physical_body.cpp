@@ -8,14 +8,14 @@
 
 namespace bytee::samples {
 
-std::optional<PhysicalBody> PhysicalBody::create(const Species& species, anim::PhysicsBackend& backend,
+std::optional<PhysicalBody> PhysicalBody::create(const Species& species, physics::World& world, physics::Layer layer,
                                                  const anim::Pose& pose, math::Vec3 position, float heading,
                                                  const anim::ReactionOptions& reactions) {
     if (!species.ragdoll) {
         return std::nullopt;
     }
     anim::Result<anim::PhysicalCharacter> character = anim::PhysicalCharacter::create(
-        backend, species.skeleton(), *species.ragdoll, pose, species.placement(position, heading), reactions);
+        world, species.skeleton(), *species.ragdoll, pose, species.placement(position, heading), reactions, layer);
     if (!character) {
         return std::nullopt;
     }

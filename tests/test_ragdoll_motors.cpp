@@ -2,10 +2,10 @@
 // target).
 
 #include "support/joints.hpp"
+#include "support/physics.hpp"
 #include "support/skeletons.hpp"
 
 #include <bytee/anim/detail/ragdoll.hpp>
-#include <bytee/anim/jolt_world.hpp>
 #include <bytee/anim/ragdoll.hpp>
 
 #include <doctest/doctest.h>
@@ -15,6 +15,7 @@
 
 namespace anim = bytee::anim;
 namespace math = bytee::math;
+namespace physics = bytee::physics;
 using bytee::tests::joint;
 using math::Vec3;
 
@@ -27,7 +28,7 @@ constexpr float k_frame = 1.0f / 60.0f;
 anim::Pose simulate_driven(const anim::Skeleton& skeleton, const anim::Pose& target, float seconds,
                            const math::Transform& placement = {}) {
     const anim::RagdollDesc desc = *anim::make_ragdoll_desc(skeleton);
-    anim::JoltWorld world;
+    physics::World world = bytee::tests::make_world();
     anim::detail::Ragdoll ragdoll =
         *anim::detail::Ragdoll::create(world, skeleton, desc, placement, anim::Pose{skeleton});
     for (int frame = 0, frames = static_cast<int>(std::lround(seconds / k_frame)); frame < frames; ++frame) {
@@ -129,7 +130,7 @@ TEST_CASE("Ragdoll descs are validated: the problem and the part are named, crea
         const anim::Result<void> valid = anim::validate_ragdoll_desc(skeleton, desc);
         REQUIRE_FALSE(valid.has_value());
         CHECK(valid.error().code == anim::ErrorCode::InvalidArgument);
-        anim::JoltWorld world;
+        physics::World world = bytee::tests::make_world();
         CHECK(anim::detail::Ragdoll::create(world, skeleton, desc, {}, anim::Pose{skeleton}).error().message ==
               valid.error().message);
         return valid.error().message;

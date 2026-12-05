@@ -1,6 +1,6 @@
 // Ball Toss: character control with an independent upper body, and physical reactions. The thrower (CesiumMan) walks
-// where you steer while the torso turns to the aim; hold the left button to wind up, release to throw. Balls are Jolt
-// bodies in the game's own physics world; foxes and the thrower are physical characters in it (anim::JoltBackend), so
+// where you steer while the torso turns to the aim; hold the left button to wind up, release to throw. Balls are
+// bodies in the game's own physics world (BytePhysics); foxes and the thrower are physical characters in it, so
 // a ball makes them stagger, or knocks them down to lie and get up, and resting balls trip passing foxes.
 //   03_ball_toss [--frames N]                           (--frames: an autopilot plays and the game exits after N
 //   frames) 03_ball_toss --screenshot out.ppm [--time seconds]  (no window: the autopilot plays that long, then one

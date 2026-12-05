@@ -7,9 +7,9 @@
 #include "allocation/allocation_counter.hpp"
 #include "support/joints.hpp"
 #include "support/locomotion.hpp"
+#include "support/physics.hpp"
 
 #include <bytee/anim/detail/ragdoll.hpp>
-#include <bytee/anim/jolt_world.hpp>
 #include <bytee/anim/physical_character.hpp>
 #include <bytee/anim/ragdoll.hpp>
 
@@ -20,6 +20,7 @@
 
 namespace anim = bytee::anim;
 namespace math = bytee::math;
+namespace physics = bytee::physics;
 using bytee::tests::allocations_of;
 using bytee::tests::joint;
 using math::Vec3;
@@ -37,11 +38,11 @@ struct FrameAllocations {
 
 } // namespace
 
-TEST_CASE("Ragdoll::drive, JoltWorld::step and Ragdoll::read_pose allocate nothing") {
+TEST_CASE("Ragdoll::drive, World::step and Ragdoll::read_pose allocate nothing") {
     const bytee::tests::Locomotion locomotion;
     const anim::Skeleton& skeleton = locomotion.skeleton;
-    anim::JoltWorld world;
-    REQUIRE(world.add_ground(0.0f).has_value());
+    physics::World world = bytee::tests::make_world();
+    REQUIRE(bytee::tests::add_ground(world).has_value());
     const math::Transform placement{.translation = {0, 0.4f, 0}};
     anim::Pose animated{skeleton};
     anim::Pose simulated{skeleton};
@@ -67,11 +68,11 @@ TEST_CASE("Ragdoll::drive, JoltWorld::step and Ragdoll::read_pose allocate nothi
     CHECK(allocations.steps == 0);
 }
 
-TEST_CASE("PhysicalCharacter::update, JoltWorld::step and read_pose allocate nothing, hit or fallen") {
+TEST_CASE("PhysicalCharacter::update, World::step and read_pose allocate nothing, hit or fallen") {
     const bytee::tests::Locomotion locomotion;
     const anim::Skeleton& skeleton = locomotion.skeleton;
-    anim::JoltWorld world;
-    REQUIRE(world.add_ground(0.0f).has_value());
+    physics::World world = bytee::tests::make_world();
+    REQUIRE(bytee::tests::add_ground(world).has_value());
     const math::Transform placement{.translation = {0, 0.4f, 0}};
     anim::Pose animated{skeleton};
     anim::Pose shown{skeleton};

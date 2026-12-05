@@ -66,31 +66,21 @@ if(BYTEE_ANIM_BUILD_IMPORTER)
     endif()
 endif()
 
-# Physics logic tests: PhysicalCharacter on a scripted fake backend (support/fake_backend.hpp), no physics engine —
-# exact and deterministic, and proof that a backend other than Jolt plugs in.
+# Physics logic tests: PhysicalCharacter in a BytePhysics fake world (bytee::physics_fake: nothing simulated, parts
+# where the test puts them) — exact and deterministic.
 if(BYTEE_ANIM_BUILD_PHYSICS)
     bytee_anim_add_test_executable(bytee_anim_physics_logic_tests
         SOURCES test_physical_character.cpp test_physical_character_falls.cpp
-        LIBRARIES bytee::anim_physics
+        LIBRARIES bytee::anim_physics bytee::physics_fake
     )
 endif()
 
-# Physics tests (Jolt): ragdolls, joint limits, motors and reactions.
+# Physics tests on Jolt (BytePhysics' bytee::physics_jolt): ragdolls in a world, joint limits, motors and reactions.
 if(BYTEE_ANIM_BUILD_PHYSICS_JOLT)
     bytee_anim_add_test_executable(bytee_anim_physics_tests
         SOURCES test_physics_world.cpp test_ragdoll.cpp test_ragdoll_motors.cpp test_ragdoll_shapes.cpp
             test_reaction_states.cpp test_reactions.cpp
-        LIBRARIES bytee::anim_physics_jolt
-    )
-endif()
-
-# JoltBackend in a game's own Jolt system: the test plays the game (it initializes Jolt, owns and steps the system), so
-# it links Jolt itself — privately, to this test only; the library still never exposes it. The PhysicsBackend contract
-# is checked here for both Jolt backends (JoltWorld and JoltBackend).
-if(BYTEE_ANIM_BUILD_PHYSICS_JOLT)
-    bytee_anim_add_test_executable(bytee_anim_physics_jolt_backend_tests
-        SOURCES test_jolt_backend.cpp test_physics_backends.cpp
-        LIBRARIES bytee::anim_physics_jolt Jolt
+        LIBRARIES bytee::anim_physics bytee::physics_jolt
     )
 endif()
 
@@ -105,7 +95,7 @@ target_sources(bytee_anim_allocation_tests PRIVATE allocation/counting_allocator
 if(BYTEE_ANIM_BUILD_PHYSICS_JOLT)
     bytee_anim_add_test_executable(bytee_anim_physics_allocation_tests
         SOURCES allocation/test_physics_allocations.cpp
-        LIBRARIES bytee::anim_physics_jolt
+        LIBRARIES bytee::anim_physics bytee::physics_jolt
     )
     target_sources(bytee_anim_physics_allocation_tests PRIVATE allocation/counting_allocator.cpp)
 endif()

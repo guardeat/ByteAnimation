@@ -1,14 +1,15 @@
 #pragma once
 
-// Internal: one character's ragdoll in a PhysicsBackend — the math between the skeleton's poses (model units, local
-// transforms) and the backend's bodies (world meters). PhysicalCharacter's engine room; not part of the public API.
+// Internal: one character's ragdoll in a BytePhysics world — an articulation, and the math between the skeleton's
+// poses (model units, local transforms) and the articulation's parts (world meters). PhysicalCharacter's engine room;
+// not part of the public API.
 
 #include <bytee/anim/error.hpp>
-#include <bytee/anim/physics_backend.hpp>
 #include <bytee/anim/pose.hpp>
 #include <bytee/anim/ragdoll.hpp>
 #include <bytee/anim/skeleton.hpp>
 #include <bytee/math/transform.hpp>
+#include <bytee/physics/world.hpp>
 
 #include <cstddef>
 #include <optional>
@@ -23,8 +24,8 @@ private:
         std::optional<std::size_t> parent;
     };
 
-    PhysicsBackend* backend_;
-    RagdollHandle handle_; // invalid once moved from
+    physics::World* world_;
+    physics::ArticulationId articulation_; // invalid once moved from
     const Skeleton* skeleton_;
     float meters_per_unit_ = 1.0f;
     float mass_ = 0.0f; // kg, all parts
@@ -34,20 +35,21 @@ private:
     // Scratch, sized once: model transforms, the bodies' world transforms, the motors' targets.
     mutable std::vector<math::Transform> model_;
     mutable std::vector<math::Transform> bodies_;
-    std::vector<BodyDrive> drives_;
+    std::vector<physics::PartDrive> drives_;
 
 public:
-    // A ragdoll built from `desc` (validated) for `skeleton` (which outlives it), its parts placed at `pose` with
-    // model space at `placement` (meters; the desc's meters_per_unit scales model units).
-    [[nodiscard]] static Result<Ragdoll> create(PhysicsBackend& backend, const Skeleton& skeleton,
+    // A ragdoll built from `desc` (validated) for `skeleton` (which outlives it) in `world` (likewise), its parts on
+    // `layer` and placed at `pose` with model space at `placement` (meters; the desc's meters_per_unit scales model
+    // units).
+    [[nodiscard]] static Result<Ragdoll> create(physics::World& world, const Skeleton& skeleton,
                                                 const RagdollDesc& desc, const math::Transform& placement,
-                                                const Pose& pose);
+                                                const Pose& pose, physics::Layer layer = {});
 
     Ragdoll(Ragdoll&& other) noexcept;
     Ragdoll& operator=(Ragdoll&& other) noexcept;
     Ragdoll(const Ragdoll&) = delete;
     Ragdoll& operator=(const Ragdoll&) = delete;
-    ~Ragdoll(); // removes it from the backend
+    ~Ragdoll(); // removes it from the world
 
     [[nodiscard]] std::size_t part_count() const noexcept { return parts_.size(); }
     // The joint of a part (part 0 is the root part).
@@ -71,11 +73,13 @@ public:
     // An impulse (N·s, world space) at the joint's part; nothing for joints above the pelvis.
     void add_impulse(JointIndex joint, math::Vec3 impulse) noexcept;
 
-    [[nodiscard]] float max_speed() const noexcept { return backend_->max_speed(handle_); }
-    [[nodiscard]] bool is_asleep() const noexcept { return backend_->is_asleep(handle_); }
+    [[nodiscard]] float max_speed() const noexcept { return world_->max_speed(articulation_); }
+    [[nodiscard]] bool is_asleep() const noexcept { return world_->is_asleep(articulation_); }
+    // The articulation in the world (its parts' bodies are what contact events and queries name).
+    [[nodiscard]] physics::ArticulationId articulation() const noexcept { return articulation_; }
 
 private:
-    Ragdoll(PhysicsBackend& backend, const Skeleton& skeleton, const RagdollDesc& desc);
+    Ragdoll(physics::World& world, const Skeleton& skeleton, const RagdollDesc& desc);
     // Model space at `placement` -> world meters (the desc's scale).
     [[nodiscard]] math::Transform world_from_model(const math::Transform& placement) const noexcept;
 };

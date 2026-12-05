@@ -1,5 +1,5 @@
-# Dependencies. The core library depends only on ByteMath; third-party code is for tests and benchmarks, pinned by
-# SHA-256.
+# Dependencies. The core library depends only on ByteMath, the physics module on BytePhysics; third-party code is for
+# tests and benchmarks, pinned by SHA-256.
 
 include(FetchContent)
 
@@ -73,45 +73,20 @@ function(bytee_anim_download_test_assets out_dir)
     set(${out_dir} "${assets_dir}" PARENT_SCOPE)
 endfunction()
 
-# Jolt Physics for the physics module (bytee::anim_physics links it privately). Built with its own CMake: no tools,
-# tests, GPU compute, debug renderer or profiler; floating-point exception traps off (they would fire in other code
-# running during a physics step); its own warning flags off (third-party code); its headers are SYSTEM includes for
-# our targets. Single precision.
-function(bytee_anim_fetch_jolt)
-    if(TARGET Jolt)
+# BytePhysics: the physics API (bytee::physics) and its implementations, from the sibling directory unless the parent
+# project already provides them. Only what ByteAnimation uses is built: no BytePhysics tests or benchmarks; its Jolt
+# implementation (which fetches Jolt) when the Jolt-backed tests, benchmarks or samples are built.
+function(bytee_anim_add_bytephysics)
+    if(TARGET bytee::physics)
         return()
     endif()
-    foreach(option IN ITEMS ENABLE_ALL_WARNINGS OVERRIDE_CXX_FLAGS INTERPROCEDURAL_OPTIMIZATION
-                            FLOATING_POINT_EXCEPTIONS_ENABLED DEBUG_RENDERER_IN_DEBUG_AND_RELEASE
-                            PROFILER_IN_DEBUG_AND_RELEASE ENABLE_OBJECT_STREAM ENABLE_INSTALL GENERATE_DEBUG_SYMBOLS
-                            JPH_USE_DX12 JPH_USE_VK JPH_USE_MTL JPH_USE_CPU_COMPUTE
-                            TARGET_UNIT_TESTS TARGET_HELLO_WORLD TARGET_PERFORMANCE_TEST TARGET_SAMPLES TARGET_VIEWER)
-        set(${option} OFF CACHE BOOL "" FORCE)
-    endforeach()
-    # The features turned off above leave some of Jolt's source files empty; macOS ranlib warns about each empty
-    # object file ("has no symbols"). Provably harmless, so silenced for Jolt only (this function's scope).
-    # Apple's ar builds the symbol table itself (warning too), so it skips it (S) and the quiet ranlib builds it.
-    if(APPLE)
-        set(CMAKE_CXX_ARCHIVE_CREATE "<CMAKE_AR> Sqc <TARGET> <LINK_FLAGS> <OBJECTS>")
-        set(CMAKE_CXX_ARCHIVE_APPEND "<CMAKE_AR> Sq <TARGET> <LINK_FLAGS> <OBJECTS>")
-        set(CMAKE_CXX_ARCHIVE_FINISH "<CMAKE_RANLIB> -no_warning_for_no_symbols -c <TARGET>")
+    if(NOT EXISTS "${BYTEE_ANIM_BYTEPHYSICS_DIR}/CMakeLists.txt")
+        message(FATAL_ERROR "BytePhysics not found in BYTEE_ANIM_BYTEPHYSICS_DIR='${BYTEE_ANIM_BYTEPHYSICS_DIR}'")
     endif()
-    # Jolt is optimized in Debug too (below): MSVC refuses /O2 with the runtime checks, so they are dropped for Jolt only
-    # (this function's scope).
-    string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
-    FetchContent_Declare(jolt
-        URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.6.0.tar.gz
-        URL_HASH SHA256=6e069ee0172478cc78182047aac87e5310ba14a67a53348ae14cc37801fd3f8e
-        SOURCE_SUBDIR Build
-        SYSTEM
-    )
-    FetchContent_MakeAvailable(jolt)
-    # Unoptimized, Jolt dominates every debug physics test and sample frame; optimizing it keeps Debug builds usable
-    # while our own code stays unoptimized and debuggable. Sanitizer flags still apply (they are not optimization
-    # flags), and Jolt's asserts still follow the build type.
-    if(MSVC)
-        target_compile_options(Jolt PRIVATE /W0 "$<$<CONFIG:Debug>:/O2;/Ob2>")
-    else()
-        target_compile_options(Jolt PRIVATE -w $<$<CONFIG:Debug>:-O2>)
-    endif()
+    set(BYTEE_PHYSICS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(BYTEE_PHYSICS_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
+    set(BYTEE_PHYSICS_BUILD_JOLT ${BYTEE_ANIM_BUILD_PHYSICS_JOLT} CACHE BOOL "" FORCE)
+    set(BYTEE_PHYSICS_LTO ${BYTEE_ANIM_LTO} CACHE BOOL "" FORCE)
+    set(BYTEE_PHYSICS_ASSERTS ${BYTEE_ANIM_ASSERTS} CACHE STRING "" FORCE)
+    add_subdirectory("${BYTEE_ANIM_BYTEPHYSICS_DIR}" "${PROJECT_BINARY_DIR}/_deps/bytephysics" EXCLUDE_FROM_ALL)
 endfunction()
