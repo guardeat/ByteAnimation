@@ -73,9 +73,9 @@ samples run (zero noise) → one commit.
   removing the backend breaks every user at once; the old M2 (tests) and M4 (docs) are part of it.
 - [x] **Step M2 — Exact hits.** Ball Toss: contact events name the part a ball struck; the hit goes to that part's
   joint (`PhysicalCharacter::part_joint`), not the joint nearest the contact point.
-- [ ] **Step M3 — Characters on controllers.** Ball Toss: the thrower and the foxes move with BytePhysics character
-  controllers (walls, steps, ramps, pushing balls) instead of the sample's 2D `keep_clear`, on a layer their own
-  ragdolls ignore; the level gains a ramp and steps; foot placement goals raycast the level under the feet.
+- [x] **Step M3 — Characters on controllers.** Ball Toss: the thrower and the foxes move with BytePhysics character
+  controllers (walls, steps, ramps) instead of the sample's 2D `keep_clear`, on a layer that touches only the level
+  and other controllers (ragdolls and balls ignore it; the ragdolls' legs still kick balls); the level gains a ramp and steps; foot placement goals raycast the level under the feet.
 
 ## Later
 - State rules (conditional transitions), root rotation extraction

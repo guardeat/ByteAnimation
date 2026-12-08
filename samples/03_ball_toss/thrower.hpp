@@ -7,10 +7,12 @@
 //               the torso to the aim, and two-bone IK on the right arm winds up and throws.
 //   Body:       a PhysicalCharacter: balls knock it about too, and loose arms (low stiffness) swing physically.
 
+#include "mover.hpp"
 #include "physical_body.hpp"
 #include "playground.hpp"
 
 #include <bytee/anim/character.hpp>
+#include <bytee/anim/goals.hpp>
 #include <bytee/anim/program.hpp>
 #include <bytee/math/vec.hpp>
 #include <bytee/samples/species.hpp>
@@ -58,6 +60,7 @@ private:
         std::optional<anim::GoalId> chest;
         std::optional<anim::GoalId> head;
         std::optional<anim::GoalId> hand;
+        std::optional<anim::GoalId> feet; // foot placement on the level (steps, ramps)
     };
 
     const Species* species_;
@@ -67,9 +70,11 @@ private:
     std::vector<float> arm_joints_; // per joint: 1 for the arms (what loose_arms relaxes)
     Joints joints_;
     Goals goals_;
+    const Playground* level_; // the ground under the feet (foot placement)
     std::optional<PhysicalBody> body_;
-    anim::Pose animated_; // the animation this frame, before the body
-    math::Vec3 position_; // meters, on the ground
+    std::optional<Mover> mover_; // where the feet may go
+    anim::Pose animated_;        // the animation this frame, before the body
+    math::Vec3 position_;        // meters: the feet
     math::Vec3 velocity_;
     float legs_heading_ = 0.0f; // radians about +Y
     bool turning_ = false;      // standing still, the feet are catching up with the torso
@@ -78,19 +83,18 @@ private:
     std::optional<float> since_release_; // seconds since the last throw, while the arm follows through
 
 public:
-    // A thrower whose body lives in `world` on `layer`. Nothing when the species has no ragdoll or the world is full.
-    [[nodiscard]] static std::unique_ptr<Thrower> create(const Species& species, physics::World& world,
-                                                         physics::Layer layer, math::Vec3 position);
+    // A thrower in the playground's world (which outlives it). Nothing when the species has no ragdoll or the world
+    // is full.
+    [[nodiscard]] static std::unique_ptr<Thrower> create(const Species& species, Playground& level,
+                                                         math::Vec3 position);
 
-    Thrower(const Species& species, math::Vec3 position);
+    Thrower(const Species& species, const Playground& level, math::Vec3 position);
     Thrower(const Thrower&) = delete;
     Thrower& operator=(const Thrower&) = delete;
 
     // Before the physics step: moves, animates and drives the body. Returns a ball to throw, if one leaves the hand.
-    // `level` keeps the thrower out of walls.
     [[nodiscard]] std::optional<BallThrow> update(float seconds, const ThrowerInput& input, float camera_yaw,
-                                                  math::Vec3 aim, const ThrowerOptions& options,
-                                                  const Playground& level);
+                                                  math::Vec3 aim, const ThrowerOptions& options);
     void finish() { body_->finish(); } // after the step
 
     [[nodiscard]] PhysicalBody& body() noexcept { return *body_; }
@@ -101,7 +105,9 @@ public:
     [[nodiscard]] BallThrow aimed_throw(BallKind kind) const noexcept;
 
 private:
-    void move(float seconds, const ThrowerInput& input, float camera_yaw, const Playground& level);
+    void move(float seconds, const ThrowerInput& input, float camera_yaw);
+    // The level's ground under a point in model space (foot placement's question), in model space.
+    [[nodiscard]] std::optional<anim::GroundHit> ground_in_model(math::Vec3 model_point) const;
     void aim_upper_body(const ThrowerOptions& options);
     [[nodiscard]] std::optional<BallThrow> throw_arm(float seconds, const ThrowerInput& input);
     [[nodiscard]] math::Transform placement() const noexcept;

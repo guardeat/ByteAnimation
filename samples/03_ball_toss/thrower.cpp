@@ -17,6 +17,7 @@ namespace bytee::samples {
 namespace {
 
 constexpr float k_radius = 0.3f;              // meters: the thrower's footprint against walls
+constexpr float k_height = 1.6f;              // meters: its controller's capsule
 constexpr float k_turn_rate = 7.0f;           // radians per second the legs turn
 constexpr float k_backward_angle = 1.9f;      // radians between movement and aim beyond which the legs walk backward
 constexpr float k_max_twist = 1.2f;           // radians the torso turns from the legs before the feet follow
@@ -56,18 +57,19 @@ std::optional<anim::GoalId> add_look_goal(anim::Character& animator, const Speci
 
 } // namespace
 
-std::unique_ptr<Thrower> Thrower::create(const Species& species, physics::World& world, physics::Layer layer,
-                                         math::Vec3 position) {
-    auto thrower = std::make_unique<Thrower>(species, position);
-    thrower->body_ = PhysicalBody::create(species, world, layer, thrower->animator_.pose(), position, 0.0f,
-                                          {.knock_down_speed = 0.9f, .get_up_delay = 1.0f});
-    return thrower->body_ ? std::move(thrower) : nullptr;
+std::unique_ptr<Thrower> Thrower::create(const Species& species, Playground& level, math::Vec3 position) {
+    auto thrower = std::make_unique<Thrower>(species, level, position);
+    thrower->body_ = PhysicalBody::create(species, level.world(), level.character_layer(), thrower->animator_.pose(),
+                                          position, 0.0f, {.knock_down_speed = 0.9f, .get_up_delay = 1.0f});
+    thrower->mover_ = Mover::create(level, position, k_radius, k_height);
+    return thrower->body_ && thrower->mover_ ? std::move(thrower) : nullptr;
 }
 
-Thrower::Thrower(const Species& species, math::Vec3 position)
+Thrower::Thrower(const Species& species, const Playground& level, math::Vec3 position)
     : species_(&species)
     , animator_(species.skeleton())
     , arm_joints_(arm_weights(species.skeleton()))
+    , level_(&level)
     , animated_(species.skeleton())
     , position_(position) {
     const anim::Skeleton& skeleton = species.skeleton();
@@ -85,6 +87,19 @@ Thrower::Thrower(const Species& species, math::Vec3 position)
         }
     }
 
+    // The feet first: the pelvis settles to the lower foot before the torso aims and the arm reaches.
+    const std::optional<anim::JointIndex> pelvis = joint_containing(skeleton, "torso_joint_1");
+    const std::optional<anim::JointIndex> left = joint_containing(skeleton, "leg_joint_L_3");
+    const std::optional<anim::JointIndex> right = joint_containing(skeleton, "leg_joint_R_3");
+    if (pelvis && left && right) {
+        anim::Result<anim::FootPlacementGoal> feet =
+            anim::foot_placement_goal(skeleton, skeleton.name(*pelvis), {skeleton.name(*left), skeleton.name(*right)},
+                                      [this](math::Vec3 point) { return ground_in_model(point); });
+        if (feet) {
+            feet->settings.knee_direction = species.facing;
+            goals_.feet = animator_.goals().add(*std::move(feet));
+        }
+    }
     // The torso turns in three parts, so no single joint twists far; the arm's IK comes last, after the torso.
     goals_.spine = add_look_goal(animator_, species, joints_.spine, 0.45f);
     goals_.chest = add_look_goal(animator_, species, joint_containing(skeleton, "torso_joint_3"), 0.55f);
@@ -110,15 +125,19 @@ Thrower::Thrower(const Species& species, math::Vec3 position)
 }
 
 std::optional<BallThrow> Thrower::update(float seconds, const ThrowerInput& input, float camera_yaw, math::Vec3 aim,
-                                         const ThrowerOptions& options, const Playground& level) {
+                                         const ThrowerOptions& options) {
     aim_ = aim;
     std::optional<BallThrow> thrown;
+    if (goals_.feet) { // standing: feet on the level; down: the body is the simulation's
+        animator_.goals().foot_placement(*goals_.feet).weight = body_->is_up() ? 1.0f : 0.0f;
+    }
     if (body_->is_up()) {
-        move(seconds, input, camera_yaw, level);
+        move(seconds, input, camera_yaw);
         aim_upper_body(options);
         thrown = throw_arm(seconds, input);
-    } else { // knocked down: the physics owns the body; pick up where it lands
-        position_ = body_->position();
+    } else { // knocked down: the physics owns the body; the feet follow it, to pick up where it lands
+        position_ = level_->on_ground(body_->position());
+        mover_->place(position_);
         legs_heading_ = body_->heading();
         velocity_ = {};
         charge_ = 0.0f;
@@ -138,15 +157,17 @@ std::optional<BallThrow> Thrower::update(float seconds, const ThrowerInput& inpu
 
 // The legs: face the movement (or walk backward away from the aim); standing still, turn only once the torso cannot
 // twist further. The walk clip plays at the pace of the movement.
-void Thrower::move(float seconds, const ThrowerInput& input, float camera_yaw, const Playground& level) {
+void Thrower::move(float seconds, const ThrowerInput& input, float camera_yaw) {
     const math::Vec3 forward{std::sin(camera_yaw), 0.0f, std::cos(camera_yaw)};
     const math::Vec3 right = math::cross(forward, math::axis::y);
     const math::Vec2 move = math::length(input.move) > 1.0f ? math::normalize(input.move) : input.move;
     const math::Vec3 wanted_velocity = (right * move.x + forward * move.y) * (input.run ? k_run_speed : k_walk_speed);
     velocity_ = math::lerp(velocity_, wanted_velocity, 1.0f - std::exp(-10.0f * seconds));
-    const math::Vec3 moved = level.keep_clear(position_ + velocity_ * seconds, k_radius);
-    if (seconds > 0.0f) {
-        velocity_ = (moved - position_) / seconds; // what a wall took away is gone: the legs follow the slide
+    mover_->move(velocity_, seconds);
+    const math::Vec3 moved = mover_->position();
+    if (seconds > 0.0f) { // what a wall took away is gone: the legs follow the slide
+        const math::Vec3 step = (moved - position_) / seconds;
+        velocity_ = {step.x, 0.0f, step.z};
     }
     position_ = moved;
 
@@ -242,6 +263,16 @@ BallThrow Thrower::aimed_throw(BallKind kind) const noexcept {
 
 math::Transform Thrower::placement() const noexcept {
     return species_->placement(position_, legs_heading_);
+}
+
+std::optional<anim::GroundHit> Thrower::ground_in_model(math::Vec3 model_point) const {
+    const math::Transform to_world = placement();
+    const std::optional<physics::Hit> ground = level_->ground_below(math::transform_point(to_world, model_point));
+    if (!ground) {
+        return std::nullopt;
+    }
+    return anim::GroundHit{.height = (ground->point.y - to_world.translation.y) / to_world.scale.y,
+                           .normal = math::conjugate(to_world.rotation) * ground->normal};
 }
 
 } // namespace bytee::samples

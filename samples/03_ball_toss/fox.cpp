@@ -15,6 +15,7 @@ constexpr float k_walk_speed = 0.9f; // m/s, with the Walk clip at its own pace
 constexpr float k_run_speed = 4.0f;  // m/s, with the Run clip at its own pace
 constexpr float k_turn_rate = 3.0f;  // radians per second
 constexpr float k_radius = 0.25f;    // meters: the fox's footprint against walls
+constexpr float k_height = 0.6f;     // meters: its controller's capsule
 constexpr float k_field_radius = 11.0f;
 constexpr float k_flee_time = 2.5f; // seconds
 
@@ -24,13 +25,13 @@ float uniform(std::mt19937& random, float low, float high) {
 
 } // namespace
 
-std::unique_ptr<Fox> Fox::create(const Species& species, physics::World& world, physics::Layer layer,
-                                 math::Vec3 position, float heading) {
+std::unique_ptr<Fox> Fox::create(const Species& species, Playground& level, math::Vec3 position, float heading) {
     auto fox = std::make_unique<Fox>(species, position, heading);
     // Light enough that a fully charged ball knocks it down and a gentle one only makes it stagger.
-    fox->body_ = PhysicalBody::create(species, world, layer, fox->animator_.pose(), position, heading,
-                                      {.knock_down_speed = 1.2f, .get_up_delay = 1.2f});
-    return fox->body_ ? std::move(fox) : nullptr;
+    fox->body_ = PhysicalBody::create(species, level.world(), level.character_layer(), fox->animator_.pose(), position,
+                                      heading, {.knock_down_speed = 1.2f, .get_up_delay = 1.2f});
+    fox->mover_ = Mover::create(level, position, k_radius, k_height);
+    return fox->body_ && fox->mover_ ? std::move(fox) : nullptr;
 }
 
 Fox::Fox(const Species& species, math::Vec3 position, float heading)
@@ -44,9 +45,10 @@ Fox::Fox(const Species& species, math::Vec3 position, float heading)
 }
 
 void Fox::update(float seconds, const Playground& level, std::mt19937& random) {
-    if (!body_->is_up()) { // falling, lying or getting up: the physics owns the body
-        position_ = body_->position();
+    if (!body_->is_up()) { // falling, lying or getting up: the physics owns the body; the feet follow it
+        position_ = level.on_ground(body_->position());
         heading_ = body_->heading();
+        mover_->place(position_);
     } else {
         mood_time_ -= seconds;
         switch (mood_) {
@@ -58,12 +60,12 @@ void Fox::update(float seconds, const Playground& level, std::mt19937& random) {
             }
             break;
         case FoxMood::Wandering:
-            if (!walk(seconds, k_walk_speed, level) || math::distance(goal_, position_) < 0.5f) {
+            if (!walk(seconds, k_walk_speed) || math::distance(goal_, position_) < 0.5f) {
                 set_mood(FoxMood::Looking, uniform(random, 1.5f, 4.0f));
             }
             break;
         case FoxMood::Fleeing:
-            walk(seconds, k_run_speed, level);
+            walk(seconds, k_run_speed);
             if (mood_time_ <= 0.0f) {
                 set_mood(FoxMood::Looking, uniform(random, 0.5f, 1.5f));
             }
@@ -94,17 +96,19 @@ void Fox::set_mood(FoxMood mood, float seconds) {
     }
 }
 
-// Toward the goal when wandering, away from it when fleeing; back into the field when outside it. Walls stop it.
-bool Fox::walk(float seconds, float speed, const Playground& level) {
+// Toward the goal when wandering, away from it when fleeing; back into the field when outside it. Its controller
+// slides it along walls and up steps and ramps.
+bool Fox::walk(float seconds, float speed) {
     math::Vec3 to = mood_ == FoxMood::Fleeing ? position_ - goal_ : goal_ - position_;
     if (math::length(position_) > k_field_radius) {
         to = -position_;
     }
     const float turn = math::wrap_angle(std::atan2(to.x, to.z) - heading_);
     heading_ = math::wrap_angle(heading_ + std::clamp(turn, -k_turn_rate * seconds, k_turn_rate * seconds));
-    const math::Vec3 wanted = position_ + math::Vec3{std::sin(heading_), 0.0f, std::cos(heading_)} * (speed * seconds);
-    const math::Vec3 moved = level.keep_clear(wanted, k_radius);
-    const bool progressed = math::distance(moved, position_) >= 0.5f * speed * seconds;
+    mover_->move(math::Vec3{std::sin(heading_), 0.0f, std::cos(heading_)} * speed, seconds);
+    const math::Vec3 moved = mover_->position();
+    const math::Vec3 step = moved - position_;
+    const bool progressed = math::length(math::Vec3{step.x, 0.0f, step.z}) >= 0.5f * speed * seconds;
     position_ = moved;
     return progressed;
 }

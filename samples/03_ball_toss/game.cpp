@@ -58,15 +58,12 @@ anim::Result<std::unique_ptr<Game>> Game::create(const std::filesystem::path& as
         meshes.blocks.push_back(*mesh);
     }
     auto game = std::make_unique<Game>(std::move(playground), *std::move(thrower), *std::move(fox), std::move(meshes));
-    Playground& playground_ref = *game->playground_;
-    game->thrower_ =
-        Thrower::create(game->thrower_species_, playground_ref.world(), playground_ref.character_layer(), {});
+    game->thrower_ = Thrower::create(game->thrower_species_, *game->playground_, {});
     for (int i = 0; i < k_fox_count && game->thrower_; ++i) {
         const float slot = static_cast<float>(i);
         const float angle = 2.0f * std::numbers::pi_v<float> * slot / static_cast<float>(k_fox_count);
         const math::Vec3 position = math::Vec3{std::sin(angle), 0.0f, std::cos(angle)} * (4.0f + 0.6f * slot);
-        std::unique_ptr<Fox> fox_instance =
-            Fox::create(game->fox_species_, playground_ref.world(), playground_ref.character_layer(), position, angle);
+        std::unique_ptr<Fox> fox_instance = Fox::create(game->fox_species_, *game->playground_, position, angle);
         if (!fox_instance) {
             return anim::make_error(anim::ErrorCode::InvalidData, "cannot build a fox's body");
         }
@@ -92,7 +89,7 @@ void Game::update(const GameInput& input, float seconds) {
     const Clock::time_point start = Clock::now();
     camera_.update(input.turn, thrower_->position());
     if (const std::optional<BallThrow> thrown =
-            thrower_->update(seconds, input.thrower, camera_.yaw, camera_.direction, options_, *playground_)) {
+            thrower_->update(seconds, input.thrower, camera_.yaw, camera_.direction, options_)) {
         playground_->throw_ball(thrown->kind, thrown->position, thrown->velocity);
         ++stats_.throws;
     }
@@ -158,7 +155,7 @@ void Game::submit(ScenePass& scene, float aspect) {
     }
     const std::span<const Block> blocks = playground_->blocks();
     for (std::size_t i = 0; i < blocks.size(); ++i) {
-        const math::Mat4 transform = math::to_mat4({.translation = blocks[i].center});
+        const math::Mat4 transform = math::to_mat4({.translation = blocks[i].center, .rotation = blocks[i].rotation});
         scene.draw(meshes_.blocks[i], {&transform, 1}, k_block_color);
     }
     lines_.clear();

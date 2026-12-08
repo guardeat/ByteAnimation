@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <array>
 #include <deque>
-#include <optional>
 
 namespace bytee::samples {
 
@@ -35,6 +34,15 @@ constexpr std::array k_blocks{
     Block{.center = {3.9f, 0.4f, 6.2f}, .half_extents = {0.4f, 0.4f, 0.4f}},
     Block{.center = {3.4f, 1.2f, 6.1f}, .half_extents = {0.4f, 0.4f, 0.4f}},
     Block{.center = {-4.0f, 0.25f, 3.0f}, .half_extents = {2.0f, 0.25f, 0.5f}}, // a low bench
+    // A platform 0.6 m high: two steps up on its -X side, a ramp down on its +Z side.
+    Block{.center = {10.5f, 0.3f, 3.0f}, .half_extents = {1.0f, 0.3f, 1.5f}},
+    Block{.center = {9.25f, 0.2f, 3.0f}, .half_extents = {0.25f, 0.2f, 1.5f}},
+    Block{.center = {8.75f, 0.1f, 3.0f}, .half_extents = {0.25f, 0.1f, 1.5f}},
+    // The ramp: its top surface runs from the platform's edge (z 4.5, y 0.6) to the ground (z 6.9, y 0), 14° down;
+    // a 0.1 m thick box turned about +X by atan(0.6 / 2.4) = 0.245 rad (sin, cos of half that below).
+    Block{.center = {10.5f, 0.2515f, 5.6879f},
+          .half_extents = {1.0f, 0.05f, 1.2369f},
+          .rotation = {0.12218f, 0.0f, 0.0f, 0.99251f}},
 };
 
 struct LiveBall {
@@ -43,12 +51,19 @@ struct LiveBall {
     float thrown_at; // the playground's clock
 };
 
-// The game's collision layers: everything collides (static scenery never with scenery, which BytePhysics knows).
+// The game's collision layers. Ragdolls, balls and the level all collide; character controllers (movers) touch only the
+// level and each other, so a body's own controller never pushes its ragdoll and balls strike ragdolls, not capsules.
 struct Layers {
     physics::CollisionMatrix matrix;
     physics::Layer scenery = *matrix.add("scenery");
     physics::Layer balls = *matrix.add("balls");
     physics::Layer characters = *matrix.add("characters");
+    physics::Layer movers = *matrix.add("movers"); // character controllers: the level and each other only
+
+    Layers() {
+        matrix.set(movers, characters, false);
+        matrix.set(movers, balls, false);
+    }
 };
 
 } // namespace
@@ -66,7 +81,7 @@ struct Playground::Impl {
         static_cast<void>(add_ground(world));
         for (const Block& block : k_blocks) {
             static_cast<void>(world.create_body({.shape = physics::Box{.half_extents = block.half_extents},
-                                                 .transform = {.translation = block.center},
+                                                 .transform = {.translation = block.center, .rotation = block.rotation},
                                                  .motion = physics::MotionType::Static,
                                                  .layer = layers.scenery}));
         }
@@ -113,6 +128,10 @@ physics::Layer Playground::character_layer() const noexcept {
     return impl_->layers.characters;
 }
 
+physics::Layer Playground::mover_layer() const noexcept {
+    return impl_->layers.movers;
+}
+
 void Playground::throw_ball(BallKind kind, math::Vec3 position, math::Vec3 velocity) {
     if (impl_->balls.size() >= k_max_balls) {
         impl_->world.destroy_body(impl_->balls.front().body);
@@ -152,39 +171,17 @@ std::span<const Block> Playground::blocks() const noexcept {
     return k_blocks;
 }
 
-// Pushes the circle out of every block it overlaps (seen from above), which removes only the part of the move that
-// went into the block: the rest slides along its side. Two passes settle corners where blocks meet.
-math::Vec3 Playground::keep_clear(math::Vec3 position, float radius) const noexcept {
-    for (int pass = 0; pass < 2; ++pass) {
-        for (const Block& block : k_blocks) {
-            const math::Vec2 low{block.center.x - block.half_extents.x, block.center.z - block.half_extents.z};
-            const math::Vec2 high{block.center.x + block.half_extents.x, block.center.z + block.half_extents.z};
-            const math::Vec2 point{position.x, position.z};
-            const math::Vec2 nearest{std::clamp(point.x, low.x, high.x), std::clamp(point.y, low.y, high.y)};
-            const math::Vec2 away = point - nearest;
-            const float distance = math::length(away);
-            if (distance >= radius) {
-                continue;
-            }
-            math::Vec2 push;
-            if (distance > 1e-5f) {
-                push = away * ((radius - distance) / distance);
-            } else { // the center is inside: leave through the nearest side
-                const float left = point.x - low.x + radius;
-                const float right = high.x - point.x + radius;
-                const float back = point.y - low.y + radius;
-                const float front = high.y - point.y + radius;
-                const float least = std::min({left, right, back, front});
-                push = least == left    ? math::Vec2{-left, 0.0f}
-                       : least == right ? math::Vec2{right, 0.0f}
-                       : least == back  ? math::Vec2{0.0f, -back}
-                                        : math::Vec2{0.0f, front};
-            }
-            position.x += push.x;
-            position.z += push.y;
-        }
+std::optional<physics::Hit> Playground::ground_below(math::Vec3 point) const noexcept {
+    constexpr float k_above = 0.5f; // meters: a foot sunk a little into a step still finds its top
+    return impl_->world.raycast(point + math::Vec3{0.0f, k_above, 0.0f}, -math::axis::y, k_above + 3.0f,
+                                {.layers = {impl_->layers.scenery}});
+}
+
+math::Vec3 Playground::on_ground(math::Vec3 point) const noexcept {
+    if (const std::optional<physics::Hit> ground = ground_below(point)) {
+        point.y = ground->point.y;
     }
-    return position;
+    return point;
 }
 
 void Playground::balls(std::vector<BallView>& out) const {

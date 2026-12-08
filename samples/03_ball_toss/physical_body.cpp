@@ -46,9 +46,7 @@ void PhysicalBody::finish() {
 }
 
 math::Vec3 PhysicalBody::position() const noexcept {
-    math::Vec3 position = character_.placement().translation;
-    position.y = 0.0f;
-    return position;
+    return character_.placement().translation;
 }
 
 // The placement turns the model's own forward onto the heading (Species::placement): undo that offset.

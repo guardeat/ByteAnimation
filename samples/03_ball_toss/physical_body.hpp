@@ -49,7 +49,7 @@ public:
 
     [[nodiscard]] anim::ReactionState state() const noexcept { return character_.state(); }
     [[nodiscard]] bool is_up() const noexcept { return state() == anim::ReactionState::Animated; }
-    // Where the body is now, on the ground, and the way it faces (after getting up: where it landed).
+    // Where the body stands now (its feet) and the way it faces (after getting up: where it landed).
     [[nodiscard]] math::Vec3 position() const noexcept;
     [[nodiscard]] float heading() const noexcept;
     [[nodiscard]] math::Vec3 joint_position(anim::JointIndex joint) const noexcept; // world
