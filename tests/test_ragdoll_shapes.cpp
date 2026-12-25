@@ -102,7 +102,7 @@ TEST_CASE("Straight arms get elbow hinges bending forward; straight legs get kne
     // Only the elbows and knees are hinges: shoulders, hips, hands, feet, spine and head are swing-twist joints.
     std::size_t hinges = 0;
     for (const anim::RagdollPart& part : desc.parts) {
-        hinges += std::holds_alternative<anim::HingeLimits>(part.limits) ? 1 : 0;
+        hinges += std::holds_alternative<anim::HingeLimits>(part.limits) ? 1U : 0U;
     }
     CHECK(hinges == 4);
 
