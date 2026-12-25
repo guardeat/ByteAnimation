@@ -111,7 +111,8 @@ function(bytee_anim_download_test_assets out_dir)
         string(REPLACE ":" ";" parts "${asset}")
         list(GET parts 0 model)
         list(GET parts 1 sha256)
-        bytee_anim_download("${assets_url}/${model}/glTF-Binary/${model}.glb" "${assets_dir}/${model}.glb" ${sha256} error)
+        bytee_anim_download("${assets_url}/${model}/glTF-Binary/${model}.glb" "${assets_dir}/${model}.glb"
+            ${sha256} error)
         if(error)
             message(FATAL_ERROR "downloading test model ${model} failed: ${error}. Offline, configure with "
                                 "-DBYTEE_ANIM_DOWNLOAD_ASSETS=OFF (and -DBYTEE_ANIM_BUILD_SAMPLES=OFF): the tests that "
