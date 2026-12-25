@@ -10,7 +10,7 @@ option(BYTEE_ANIM_WARNINGS_AS_ERRORS "Treat warnings as errors in ByteAnimation 
 option(BYTEE_ANIM_LTO "Link-time optimization for Release builds" ${PROJECT_IS_TOP_LEVEL})
 option(BYTEE_ANIM_BUILD_IMPORTER "Build the glTF importer (bytee::anim_importer, fetches cgltf)" ON)
 option(BYTEE_ANIM_BUILD_PHYSICS
-    "Build the physics module (bytee::anim_physics: physical characters on BytePhysics, from the sibling directory)" ON)
+    "Build the physics module (bytee::anim_physics: physical characters on BytePhysics)" ON)
 option(BYTEE_ANIM_BUILD_PHYSICS_JOLT
     "Build the Jolt-backed tests, benchmarks and samples (BytePhysics' bytee::physics_jolt, fetches Jolt Physics)" ON)
 option(BYTEE_ANIM_BUILD_SAMPLES "Build the ByteRender samples (needs the importer, ByteRender and Vulkan)"
@@ -26,9 +26,17 @@ if(NOT BYTEE_ANIM_SANITIZE MATCHES "^(|address|thread)$")
     message(FATAL_ERROR "BYTEE_ANIM_SANITIZE='${BYTEE_ANIM_SANITIZE}' is invalid. Valid values: address, thread")
 endif()
 
-set(BYTEE_ANIM_BYTEMATH_DIR "${PROJECT_SOURCE_DIR}/../ByteMath" CACHE PATH
-    "ByteMath source directory (used unless a bytee::math target already exists)")
-set(BYTEE_ANIM_BYTEPHYSICS_DIR "${PROJECT_SOURCE_DIR}/../BytePhysics" CACHE PATH
-    "BytePhysics source directory (used unless a bytee::physics target already exists)")
-set(BYTEE_ANIM_BYTERENDER_DIR "${PROJECT_SOURCE_DIR}/../ByteRender" CACHE PATH
-    "ByteRender source directory (samples only)")
+# Source directories of the ByteEngine libraries: the sibling directory when there is one; empty: the pinned version is
+# fetched (bytee_anim_find_library).
+function(bytee_anim_library_dir_option name library description)
+    set(sibling "${PROJECT_SOURCE_DIR}/../${library}")
+    if(NOT EXISTS "${sibling}/CMakeLists.txt")
+        set(sibling "")
+    endif()
+    set(${name} "${sibling}" CACHE PATH "${library} source directory (${description}); empty: fetch the pinned version")
+endfunction()
+
+bytee_anim_library_dir_option(BYTEE_ANIM_BYTEMATH_DIR ByteMath "used unless a bytee::math target already exists")
+bytee_anim_library_dir_option(BYTEE_ANIM_BYTEPHYSICS_DIR BytePhysics
+    "used unless a bytee::physics target already exists")
+bytee_anim_library_dir_option(BYTEE_ANIM_BYTERENDER_DIR ByteRender "samples only")

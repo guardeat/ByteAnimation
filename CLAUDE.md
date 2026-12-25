@@ -136,5 +136,6 @@ Plain-data structs list their fields first, then any functions.
 
 ## Platforms & toolchain
 - C++23 with `std::expected`: Apple Clang 16+, Clang 17+ (libc++ or libstdc++ 12+), GCC 13+, MSVC 2022 (17.6+).
-- Minimum CMake 3.25. ByteMath from the sibling directory (`BYTEE_ANIM_BYTEMATH_DIR`). Other dependencies via
-  `FetchContent`, pinned by version and SHA-256.
+- Minimum CMake 3.25. ByteMath, BytePhysics and ByteRender from the sibling directories when they exist
+  (`BYTEE_ANIM_<LIBRARY>_DIR`), else fetched. Fetched dependencies come via `FetchContent`, pinned by version or commit
+  and SHA-256.

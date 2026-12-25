@@ -320,8 +320,8 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
 
 ## 10. Physics (`bytee::anim_physics`, on BytePhysics)
 A translation layer between animation and physics:
-- **`bytee::anim_physics`** depends on the core and on **BytePhysics' API** (`bytee::physics`, sibling directory
-  `BYTEE_ANIM_BYTEPHYSICS_DIR`) — never on an engine. Users program against animation concepts: a
+- **`bytee::anim_physics`** depends on the core and on **BytePhysics' API** (`bytee::physics`, from
+  `BYTEE_ANIM_BYTEPHYSICS_DIR`, §13) — never on an engine. Users program against animation concepts: a
   **`PhysicalCharacter`** (a body holding its animation with stiffness; hits, falls, lies, gets up) built from a
   ragdoll description, its body an **articulation** in a `physics::World` the game owns and steps.
 - The engine is chosen when the program links (BytePhysics' build-time implementation, its architecture §4):
@@ -414,12 +414,15 @@ A translation layer between animation and physics:
 
 ## 13. Build and testing
 - CMake static library `bytee::anim` (C++23), linking `bytee::math` publicly. ByteMath comes from
-  `BYTEE_ANIM_BYTEMATH_DIR` (default: the sibling `../ByteMath`) unless a `bytee::math` target already exists.
+  `BYTEE_ANIM_BYTEMATH_DIR` unless a `bytee::math` target already exists.
+- The ByteEngine libraries (`BYTEE_ANIM_BYTEMATH_DIR`, `BYTEE_ANIM_BYTEPHYSICS_DIR`, `BYTEE_ANIM_BYTERENDER_DIR`) come
+  from the sibling directory when there is one, so they are developed together; an empty option fetches the commit pinned
+  (with its SHA-256) in `cmake/bytee_anim_dependencies.cmake` / `samples/CMakeLists.txt`. Move a pin when ByteAnimation
+  needs something newer.
 - Presets `debug`, `release` (LTO), `asan` (ASan + UBSan), `tsan`.
 - Options: `BYTEE_ANIM_ASSERTS`, `BYTEE_ANIM_WARNINGS_AS_ERRORS`, `BYTEE_ANIM_LTO`, `BYTEE_ANIM_BUILD_IMPORTER`,
   `BYTEE_ANIM_BUILD_PHYSICS`, `BYTEE_ANIM_BUILD_PHYSICS_JOLT`, `BYTEE_ANIM_BUILD_SAMPLES`, `BYTEE_ANIM_BUILD_TESTS`,
-  `BYTEE_ANIM_BUILD_BENCHMARKS`, `BYTEE_ANIM_DOWNLOAD_ASSETS`, `BYTEE_ANIM_SANITIZE`, `BYTEE_ANIM_BYTEMATH_DIR`,
-  `BYTEE_ANIM_BYTERENDER_DIR`.
+  `BYTEE_ANIM_BUILD_BENCHMARKS`, `BYTEE_ANIM_DOWNLOAD_ASSETS`, `BYTEE_ANIM_SANITIZE`.
 - Jolt (built by BytePhysics) is compiled optimized in Debug too: unoptimized, it dominated every debug physics test
   and sample frame. Our own code stays unoptimized there; sanitizers still cover Jolt's code.
 - Offline builds: `BYTEE_ANIM_DOWNLOAD_ASSETS=OFF` skips the Khronos models (the importer tests on them are left out;
@@ -484,7 +487,7 @@ A translation layer between animation and physics:
   ones, one run) is registered in ctest as `bytee_anim_benchmarks.quick` (label `benchmark`; exclude with
   `ctest -LE benchmark`), judged by exit code. Output is the result lines only.
 - Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds) builds the samples with ByteRender from
-  `BYTEE_ANIM_BYTERENDER_DIR` (default: the sibling `../ByteRender`, added with `add_subdirectory`; needs Vulkan).
+  `BYTEE_ANIM_BYTERENDER_DIR` (added with `add_subdirectory`; needs Vulkan).
   The window and ImGui helpers are ByteRender's own sample helpers (`samples/common`), compiled from its tree;
   ByteRender itself is not modified and depends on neither ByteMath nor ByteAnimation.
 

@@ -3,21 +3,21 @@
 # The window and Dear ImGui helpers are ByteRender's own sample helpers (samples/common), compiled from the ByteRender
 # source tree rather than copied; ByteRender's engine libraries come from add_subdirectory.
 
-if(NOT EXISTS "${BYTEE_ANIM_BYTERENDER_DIR}/CMakeLists.txt")
-    message(FATAL_ERROR "ByteRender not found in BYTEE_ANIM_BYTERENDER_DIR='${BYTEE_ANIM_BYTERENDER_DIR}' "
-                        "(or configure with -DBYTEE_ANIM_BUILD_SAMPLES=OFF)")
-endif()
+bytee_anim_find_library(byterender_dir ByteRender "${BYTEE_ANIM_BYTERENDER_DIR}"
+    e89354b1e6046d2c1387eb5086be34322623cc2d
+    1b1a87d3f95feeb4dbc8e6b048d6fb24df869980045c7b55b54d0c64f69c23ab)
 if(NOT TARGET bytee::render_graph)
-    add_subdirectory("${BYTEE_ANIM_BYTERENDER_DIR}" "${PROJECT_BINARY_DIR}/_deps/byterender" EXCLUDE_FROM_ALL)
+    add_subdirectory("${byterender_dir}" "${PROJECT_BINARY_DIR}/_deps/byterender" EXCLUDE_FROM_ALL)
 endif()
-set(byterender_common "${BYTEE_ANIM_BYTERENDER_DIR}/samples/common")
+set(byterender_common "${byterender_dir}/samples/common")
 
 # GLSL -> SPIR-V embedded as C++ arrays, like ByteRender's bytee_add_shaders (whose paths are relative to the calling
 # project, so it cannot be called from here): `#include "skinned.vert.hpp"` -> shaders::skinned_vert.
 function(bytee_anim_add_shaders target)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES")
     if(NOT BYTEE_GLSLANG_VALIDATOR)
-        message(FATAL_ERROR "glslangValidator not found (install the Vulkan SDK, or glslang via Homebrew on macOS)")
+        message(FATAL_ERROR "glslangValidator not found (install the Vulkan SDK, or glslang via Homebrew on macOS; or "
+                            "configure with -DBYTEE_ANIM_BUILD_SAMPLES=OFF)")
     endif()
     set(output_dir "${CMAKE_CURRENT_BINARY_DIR}/${target}_shaders")
     foreach(source IN LISTS arg_SOURCES)
@@ -31,10 +31,10 @@ function(bytee_anim_add_shaders target)
             OUTPUT "${header}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}"
             COMMAND "${BYTEE_GLSLANG_VALIDATOR}" -V --target-env vulkan1.3 --quiet $<$<CONFIG:Debug>:-g>
-                    "-I${BYTEE_ANIM_BYTERENDER_DIR}/shaders" # ByteRender's shader headers (bytee/bindless.glsl)
+                    "-I${byterender_dir}/shaders" # ByteRender's shader headers (bytee/bindless.glsl)
                     --depfile "${depfile}" -o "${spirv}" "${source_path}"
             COMMAND "${CMAKE_COMMAND}" -DINPUT=${spirv} -DOUTPUT=${header} -DNAME=${variable_name} -DNAMESPACE=shaders
-                    -P "${BYTEE_ANIM_BYTERENDER_DIR}/cmake/bytee_embed_spirv.cmake"
+                    -P "${byterender_dir}/cmake/bytee_embed_spirv.cmake"
             DEPENDS "${source_path}"
             DEPFILE "${depfile}"
             COMMENT "Compiling shader ${file_name}"

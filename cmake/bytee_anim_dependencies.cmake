@@ -18,15 +18,34 @@ function(bytee_anim_fetch_doctest)
     target_include_directories(bytee_anim_doctest SYSTEM INTERFACE "${doctest_SOURCE_DIR}")
 endfunction()
 
-# ByteMath: header-only, from the sibling directory unless the parent project already provides bytee::math.
+# Sets <out_dir> to the source directory of a ByteEngine library: `dir` (its BYTEE_ANIM_<LIBRARY>_DIR option), or, when
+# that is empty, the given commit fetched from GitHub. The caller adds it (SOURCE_SUBDIR do-not-build) because
+# FetchContent_Declare knows EXCLUDE_FROM_ALL only since CMake 3.28.
+function(bytee_anim_find_library out_dir library dir commit sha256)
+    if(NOT dir)
+        string(TOLOWER "${library}" name)
+        FetchContent_Declare(${name}
+            URL https://github.com/guardeat/${library}/archive/${commit}.tar.gz
+            URL_HASH SHA256=${sha256}
+            SOURCE_SUBDIR do-not-build
+        )
+        FetchContent_MakeAvailable(${name})
+        set(dir "${${name}_SOURCE_DIR}")
+    elseif(NOT EXISTS "${dir}/CMakeLists.txt")
+        message(FATAL_ERROR "${library} not found in '${dir}'")
+    endif()
+    set(${out_dir} "${dir}" PARENT_SCOPE)
+endfunction()
+
+# ByteMath: header-only, unless the parent project already provides bytee::math.
 function(bytee_anim_add_bytemath)
     if(TARGET bytee::math)
         return()
     endif()
-    if(NOT EXISTS "${BYTEE_ANIM_BYTEMATH_DIR}/CMakeLists.txt")
-        message(FATAL_ERROR "ByteMath not found in BYTEE_ANIM_BYTEMATH_DIR='${BYTEE_ANIM_BYTEMATH_DIR}'")
-    endif()
-    add_subdirectory("${BYTEE_ANIM_BYTEMATH_DIR}" "${PROJECT_BINARY_DIR}/_deps/bytemath" EXCLUDE_FROM_ALL)
+    bytee_anim_find_library(source_dir ByteMath "${BYTEE_ANIM_BYTEMATH_DIR}"
+        e059ebd65019dcbda1af9af5e616c34e6cced5e6
+        b3a3e27a4cc10bea8157f71356271e7152c131635dffe5e716901f0a7538476f)
+    add_subdirectory("${source_dir}" "${PROJECT_BINARY_DIR}/_deps/bytemath" EXCLUDE_FROM_ALL)
 endfunction()
 
 # cgltf: single-header glTF 2.0 loader for the importer. Its implementation is a separate target built without
@@ -73,20 +92,20 @@ function(bytee_anim_download_test_assets out_dir)
     set(${out_dir} "${assets_dir}" PARENT_SCOPE)
 endfunction()
 
-# BytePhysics: the physics API (bytee::physics) and its implementations, from the sibling directory unless the parent
-# project already provides them. Only what ByteAnimation uses is built: no BytePhysics tests or benchmarks; its Jolt
-# implementation (which fetches Jolt) when the Jolt-backed tests, benchmarks or samples are built.
+# BytePhysics: the physics API (bytee::physics) and its implementations, unless the parent project already provides
+# them. Only what ByteAnimation uses is built: no BytePhysics tests or benchmarks; its Jolt implementation (which
+# fetches Jolt) when the Jolt-backed tests, benchmarks or samples are built.
 function(bytee_anim_add_bytephysics)
     if(TARGET bytee::physics)
         return()
     endif()
-    if(NOT EXISTS "${BYTEE_ANIM_BYTEPHYSICS_DIR}/CMakeLists.txt")
-        message(FATAL_ERROR "BytePhysics not found in BYTEE_ANIM_BYTEPHYSICS_DIR='${BYTEE_ANIM_BYTEPHYSICS_DIR}'")
-    endif()
+    bytee_anim_find_library(source_dir BytePhysics "${BYTEE_ANIM_BYTEPHYSICS_DIR}"
+        0bdfe94029a57a12d7ad02d05f69fb0a9a6bf2cc
+        a517d926ef33bea5e722aa62ed0596726b3d187f2d65da3d35b57efa35c2ab7d)
     set(BYTEE_PHYSICS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(BYTEE_PHYSICS_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
     set(BYTEE_PHYSICS_BUILD_JOLT ${BYTEE_ANIM_BUILD_PHYSICS_JOLT} CACHE BOOL "" FORCE)
     set(BYTEE_PHYSICS_LTO ${BYTEE_ANIM_LTO} CACHE BOOL "" FORCE)
     set(BYTEE_PHYSICS_ASSERTS ${BYTEE_ANIM_ASSERTS} CACHE STRING "" FORCE)
-    add_subdirectory("${BYTEE_ANIM_BYTEPHYSICS_DIR}" "${PROJECT_BINARY_DIR}/_deps/bytephysics" EXCLUDE_FROM_ALL)
+    add_subdirectory("${source_dir}" "${PROJECT_BINARY_DIR}/_deps/bytephysics" EXCLUDE_FROM_ALL)
 endfunction()

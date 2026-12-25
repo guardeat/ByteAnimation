@@ -77,6 +77,10 @@ samples run (zero noise) → one commit.
   controllers (walls, steps, ramps) instead of the sample's 2D `keep_clear`, on a layer that touches only the level
   and other controllers (ragdolls and balls ignore it; the ragdolls' legs still kick balls); the level gains a ramp and steps; foot placement goals raycast the level under the feet.
 
+## Phase 7 — Usable on its own
+- [x] **Step 15 — Fetched dependencies.** ByteMath, BytePhysics and ByteRender fetched (pinned commit, SHA-256) when there
+  is no sibling directory; README with a complete example.
+
 ## Later
 - State rules (conditional transitions), root rotation extraction
 - Secondary motion (springs), retargeting (humanoid profile), LOD, recording / replay, motion matching
@@ -85,7 +89,6 @@ samples run (zero noise) → one commit.
 - FBX import (e.g. ufbx) for Mixamo assets; command-line converter (glTF → runtime files)
 - Data-driven descriptions (files), editor tooling
 - Shared-library builds, packaging (`install()` + `find_package(ByteAnimation)`)
-- ByteMath via FetchContent (pinned) once it is published
 
 ## Open decisions
 - (none)
