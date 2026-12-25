@@ -71,6 +71,32 @@ function(bytee_anim_fetch_cgltf)
     target_compile_features(bytee_anim_cgltf PRIVATE cxx_std_23)
 endfunction()
 
+# Downloads `url` to `path` unless a file with that SHA-256 is already there. A failed attempt is repeated after a pause
+# (servers refuse requests for a moment when many arrive). Sets <out_error> to the last failure, empty on success.
+function(bytee_anim_download url path sha256 out_error)
+    set(${out_error} "" PARENT_SCOPE)
+    if(EXISTS "${path}")
+        file(SHA256 "${path}" actual)
+        if(actual STREQUAL sha256)
+            return()
+        endif()
+    endif()
+    foreach(pause IN ITEMS 0 5 15 30)
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep ${pause})
+        file(DOWNLOAD "${url}" "${path}" TLS_VERIFY ON STATUS status)
+        list(GET status 0 status_code)
+        if(status_code EQUAL 0)
+            file(SHA256 "${path}" actual)
+            if(actual STREQUAL sha256)
+                return()
+            endif()
+            set(status "SHA-256 is ${actual}, not ${sha256}")
+        endif()
+    endforeach()
+    file(REMOVE "${path}")
+    set(${out_error} "${status}" PARENT_SCOPE)
+endfunction()
+
 # Khronos glTF sample models for tests and samples, downloaded into the build tree (never committed) from
 # KhronosGroup/glTF-Sample-Assets at a pinned commit, verified by SHA-256; a matching file is not downloaded again.
 # Licenses: docs/architecture.md §13. Sets <out_dir> to the directory holding <Model>.glb.
@@ -85,11 +111,9 @@ function(bytee_anim_download_test_assets out_dir)
         string(REPLACE ":" ";" parts "${asset}")
         list(GET parts 0 model)
         list(GET parts 1 sha256)
-        file(DOWNLOAD "${assets_url}/${model}/glTF-Binary/${model}.glb" "${assets_dir}/${model}.glb"
-            EXPECTED_HASH SHA256=${sha256} TLS_VERIFY ON STATUS status)
-        list(GET status 0 status_code)
-        if(NOT status_code EQUAL 0)
-            message(FATAL_ERROR "downloading test model ${model} failed: ${status}. Offline, configure with "
+        bytee_anim_download("${assets_url}/${model}/glTF-Binary/${model}.glb" "${assets_dir}/${model}.glb" ${sha256} error)
+        if(error)
+            message(FATAL_ERROR "downloading test model ${model} failed: ${error}. Offline, configure with "
                                 "-DBYTEE_ANIM_DOWNLOAD_ASSETS=OFF (and -DBYTEE_ANIM_BUILD_SAMPLES=OFF): the tests that "
                                 "need the models are left out.")
         endif()
