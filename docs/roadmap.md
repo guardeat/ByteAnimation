@@ -80,6 +80,8 @@ samples run (zero noise) → one commit.
 ## Phase 7 — Usable on its own
 - [x] **Step 15 — Fetched dependencies.** ByteMath, BytePhysics and ByteRender fetched (pinned commit, SHA-256) when there
   is no sibling directory; README with a complete example.
+- [x] **Step 16 — Relocatable.** No absolute paths in samples and tests; `cmake --fresh` is enough after moving the
+  directory; samples off by default without the Vulkan SDK's shader compiler.
 
 ## Later
 - State rules (conditional transitions), root rotation extraction

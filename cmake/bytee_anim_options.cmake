@@ -13,8 +13,19 @@ option(BYTEE_ANIM_BUILD_PHYSICS
     "Build the physics module (bytee::anim_physics: physical characters on BytePhysics)" ON)
 option(BYTEE_ANIM_BUILD_PHYSICS_JOLT
     "Build the Jolt-backed tests, benchmarks and samples (BytePhysics' bytee::physics_jolt, fetches Jolt Physics)" ON)
+# The samples compile shaders: without glslangValidator (Vulkan SDK) they are off by default, so that everything else
+# builds on any machine. The same cache variable as ByteRender's.
+set(samples_default OFF)
+if(PROJECT_IS_TOP_LEVEL)
+    find_program(BYTEE_GLSLANG_VALIDATOR glslangValidator HINTS "$ENV{VULKAN_SDK}/bin" "$ENV{VULKAN_SDK}/Bin")
+    if(BYTEE_GLSLANG_VALIDATOR)
+        set(samples_default ON)
+    else()
+        message(STATUS "ByteAnimation: glslangValidator not found (Vulkan SDK), samples are off by default")
+    endif()
+endif()
 option(BYTEE_ANIM_BUILD_SAMPLES "Build the ByteRender samples (needs the importer, ByteRender and Vulkan)"
-    ${PROJECT_IS_TOP_LEVEL})
+    ${samples_default})
 option(BYTEE_ANIM_DOWNLOAD_ASSETS
     "Download the Khronos glTF sample models (the model-based importer tests and the samples need them)" ON)
 option(BYTEE_ANIM_BUILD_TESTS "Build ByteAnimation tests" ${PROJECT_IS_TOP_LEVEL})

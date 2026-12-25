@@ -69,8 +69,11 @@ cmake --preset release && cmake --build --preset release && ctest --preset relea
 ./build/release/bin/02_fox_hunt
 ./build/release/bin/03_ball_toss            # physics: characters are hit, fall and get up
 ```
-The samples need Vulkan ([setup](https://github.com/guardeat/ByteRender#setup)); without it, configure with
-`-DBYTEE_ANIM_BUILD_SAMPLES=OFF`.
+The samples need Vulkan ([setup](https://github.com/guardeat/ByteRender#setup)); without its shader compiler
+(`glslangValidator`) they are left out and everything else builds.
+
+Moved the directory? CMake's caches record absolute paths: configure once with `cmake --fresh --preset <preset>` (CMake
+older than 3.30: delete `build/`).
 
 
 - Rules: [`CLAUDE.md`](CLAUDE.md)

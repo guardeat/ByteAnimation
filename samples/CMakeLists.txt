@@ -4,8 +4,8 @@
 # source tree rather than copied; ByteRender's engine libraries come from add_subdirectory.
 
 bytee_anim_find_library(byterender_dir ByteRender "${BYTEE_ANIM_BYTERENDER_DIR}"
-    e89354b1e6046d2c1387eb5086be34322623cc2d
-    1b1a87d3f95feeb4dbc8e6b048d6fb24df869980045c7b55b54d0c64f69c23ab)
+    e3b1fc9f613e51992126375a8fd929a8a25277af
+    896fb6fa2254573ac90e91ef66dc6afe93ca0c44e53b68ccf22d8cf522a66527)
 if(NOT TARGET bytee::render_graph)
     add_subdirectory("${byterender_dir}" "${PROJECT_BINARY_DIR}/_deps/byterender" EXCLUDE_FROM_ALL)
 endif()
@@ -73,7 +73,8 @@ bytee_anim_configure_target(bytee_anim_sample_imgui)
 
 # Shared by the samples (headers under <bytee/samples/...>): the windowed app and its frame loop, GPU setup, ImGui,
 # character models (glTF meshes), model facts, skinning, the scene renderer and offscreen screenshots.
-add_library(bytee_anim_sample_common STATIC common/src/app.cpp common/src/character_model.cpp common/src/command_line.cpp common/src/gpu.cpp
+add_library(bytee_anim_sample_common STATIC common/src/app.cpp common/src/character_model.cpp common/src/command_line.cpp
+                                            common/src/executable_path.cpp common/src/gpu.cpp
                                             common/src/model_info.cpp common/src/offscreen.cpp
                                             common/src/player_input.cpp common/src/scene_pass.cpp common/src/species.cpp)
 target_include_directories(bytee_anim_sample_common PUBLIC common/include)
@@ -85,7 +86,14 @@ bytee_anim_add_shaders(bytee_anim_sample_common SOURCES common/shaders/skinned.v
 bytee_anim_configure_target(bytee_anim_sample_common)
 
 # Sample models: the Khronos glTF sample models the tests use.
-bytee_anim_download_test_assets(BYTEE_ANIM_SAMPLE_ASSETS)
+bytee_anim_download_test_assets(sample_assets_dir)
+
+# BYTEE_ANIM_SAMPLE_ASSETS: the models' directory relative to the executable (samples::beside_executable), so the
+# samples run from any working directory and the build directory can be moved.
+function(bytee_anim_use_sample_assets target)
+    target_compile_definitions(${target} PRIVATE
+        "BYTEE_ANIM_SAMPLE_ASSETS=\"$<PATH:RELATIVE_PATH,${sample_assets_dir},$<TARGET_FILE_DIR:${target}>>\"")
+endfunction()
 
 add_subdirectory(01_clip_player)
 add_subdirectory(02_fox_hunt)

@@ -3,16 +3,19 @@ find_package(Threads REQUIRED)
 
 # One test executable per module, each linking only what it tests; one ctest entry per test file (doctest's source
 # file filter), so ctest reports and runs them separately.
+# Files are named relative to the project directory, where ctest runs the tests (no absolute path is compiled in).
+file(RELATIVE_PATH test_output_dir "${PROJECT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
 function(bytee_anim_add_test_executable name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBRARIES")
     add_executable(${name} main.cpp ${arg_SOURCES})
     target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(${name} PRIVATE bytee_anim_doctest ${arg_LIBRARIES})
-    target_compile_definitions(${name} PRIVATE "BYTEE_ANIM_TEST_OUTPUT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}\"")
+    target_compile_definitions(${name} PRIVATE "BYTEE_ANIM_TEST_OUTPUT_DIR=\"${test_output_dir}\"")
     bytee_anim_configure_target(${name})
     foreach(source IN LISTS arg_SOURCES)
         get_filename_component(stem "${source}" NAME_WE)
-        add_test(NAME ${name}.${stem} COMMAND ${name} "--source-file=*${source}")
+        add_test(NAME ${name}.${stem} COMMAND ${name} "--source-file=*${source}"
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
         # A filter that selects nothing would pass silently.
         set_tests_properties(${name}.${stem} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
     endforeach()
@@ -45,9 +48,7 @@ bytee_anim_add_test_executable(bytee_anim_core_tests
     LIBRARIES bytee::anim Threads::Threads
 )
 # Golden archive files (test_archive_formats.cpp).
-target_compile_definitions(bytee_anim_core_tests
-    PRIVATE "BYTEE_ANIM_TEST_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/data\""
-)
+target_compile_definitions(bytee_anim_core_tests PRIVATE "BYTEE_ANIM_TEST_DATA_DIR=\"tests/data\"")
 
 # Importer tests: small inline files always; the Khronos glTF sample models (see bytee_anim_download_test_assets)
 # when they are downloaded.
@@ -62,6 +63,7 @@ if(BYTEE_ANIM_BUILD_IMPORTER)
     )
     if(BYTEE_ANIM_DOWNLOAD_ASSETS)
         bytee_anim_download_test_assets(assets_dir)
+        file(RELATIVE_PATH assets_dir "${PROJECT_SOURCE_DIR}" "${assets_dir}")
         target_compile_definitions(bytee_anim_importer_tests PRIVATE "BYTEE_ANIM_TEST_ASSETS=\"${assets_dir}\"")
     endif()
 endif()

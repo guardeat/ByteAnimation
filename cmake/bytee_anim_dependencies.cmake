@@ -1,6 +1,11 @@
 # Dependencies. The core library depends only on ByteMath, the physics module on BytePhysics; third-party code is for
 # tests and benchmarks, pinned by SHA-256.
 
+# Populate directly instead of through a sub-build, whose own cache records absolute paths: after the project directory
+# is moved, `cmake --fresh` is then enough (CMake 3.30+; older versions need the build directory deleted).
+if(POLICY CMP0168)
+    cmake_policy(SET CMP0168 NEW)
+endif()
 include(FetchContent)
 
 # doctest: header-only test framework; its own CMake is not used.
@@ -43,8 +48,8 @@ function(bytee_anim_add_bytemath)
         return()
     endif()
     bytee_anim_find_library(source_dir ByteMath "${BYTEE_ANIM_BYTEMATH_DIR}"
-        e059ebd65019dcbda1af9af5e616c34e6cced5e6
-        b3a3e27a4cc10bea8157f71356271e7152c131635dffe5e716901f0a7538476f)
+        de6e7adc2965602e0004c0394780cc24c3261f73
+        4b4c453f8ee7a922d1e7fa0a2c0aea7454c31ad9b5ee08e987f0f2fdd854eeca)
     add_subdirectory("${source_dir}" "${PROJECT_BINARY_DIR}/_deps/bytemath" EXCLUDE_FROM_ALL)
 endfunction()
 
@@ -100,8 +105,8 @@ function(bytee_anim_add_bytephysics)
         return()
     endif()
     bytee_anim_find_library(source_dir BytePhysics "${BYTEE_ANIM_BYTEPHYSICS_DIR}"
-        0bdfe94029a57a12d7ad02d05f69fb0a9a6bf2cc
-        a517d926ef33bea5e722aa62ed0596726b3d187f2d65da3d35b57efa35c2ab7d)
+        a77a2bacfb4fccb9bb8baf394595535c322aa94c
+        048e8667f94712e13c8d145182289e399ae3328057c9eb7179794cf0e687142b)
     set(BYTEE_PHYSICS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(BYTEE_PHYSICS_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
     set(BYTEE_PHYSICS_BUILD_JOLT ${BYTEE_ANIM_BUILD_PHYSICS_JOLT} CACHE BOOL "" FORCE)

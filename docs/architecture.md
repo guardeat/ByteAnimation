@@ -419,6 +419,8 @@ A translation layer between animation and physics:
   from the sibling directory when there is one, so they are developed together; an empty option fetches the commit pinned
   (with its SHA-256) in `cmake/bytee_anim_dependencies.cmake` / `samples/CMakeLists.txt`. Move a pin when ByteAnimation
   needs something newer.
+- No absolute path is compiled into the programs: samples find their models relative to the executable
+  (`samples::beside_executable`), tests name files relative to the project directory, where ctest runs them.
 - Presets `debug`, `release` (LTO), `asan` (ASan + UBSan), `tsan`.
 - Options: `BYTEE_ANIM_ASSERTS`, `BYTEE_ANIM_WARNINGS_AS_ERRORS`, `BYTEE_ANIM_LTO`, `BYTEE_ANIM_BUILD_IMPORTER`,
   `BYTEE_ANIM_BUILD_PHYSICS`, `BYTEE_ANIM_BUILD_PHYSICS_JOLT`, `BYTEE_ANIM_BUILD_SAMPLES`, `BYTEE_ANIM_BUILD_TESTS`,
@@ -486,7 +488,7 @@ A translation layer between animation and physics:
   `cmake --build --preset release && build/release/bin/bytee_anim_benchmarks`; `--quick` (100 characters, 8 physical
   ones, one run) is registered in ctest as `bytee_anim_benchmarks.quick` (label `benchmark`; exclude with
   `ctest -LE benchmark`), judged by exit code. Output is the result lines only.
-- Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds) builds the samples with ByteRender from
+- Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds where glslangValidator is found) builds the samples with ByteRender from
   `BYTEE_ANIM_BYTERENDER_DIR` (added with `add_subdirectory`; needs Vulkan).
   The window and ImGui helpers are ByteRender's own sample helpers (`samples/common`), compiled from its tree;
   ByteRender itself is not modified and depends on neither ByteMath nor ByteAnimation.

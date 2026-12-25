@@ -15,6 +15,7 @@
 #include <bytee/core/log.hpp>
 #include <bytee/samples/app.hpp>
 #include <bytee/samples/command_line.hpp>
+#include <bytee/samples/executable_path.hpp>
 #include <bytee/samples/gpu.hpp>
 #include <bytee/samples/offscreen.hpp>
 #include <bytee/samples/player_input.hpp>
@@ -50,7 +51,8 @@ int screenshot(const std::string& path, float seconds, core::Logger& logger) {
         logger.error("cannot create the pass: {}", scene.error().message());
         return 1;
     }
-    bytee::anim::Result<std::unique_ptr<samples::Game>> game = samples::Game::create(BYTEE_ANIM_SAMPLE_ASSETS, *scene);
+    bytee::anim::Result<std::unique_ptr<samples::Game>> game =
+        samples::Game::create(samples::beside_executable(BYTEE_ANIM_SAMPLE_ASSETS), *scene);
     if (!game) {
         logger.error("{}", game.error().message);
         return 1;
@@ -91,7 +93,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     bytee::anim::Result<std::unique_ptr<samples::Game>> game =
-        samples::Game::create(BYTEE_ANIM_SAMPLE_ASSETS, app->scene());
+        samples::Game::create(samples::beside_executable(BYTEE_ANIM_SAMPLE_ASSETS), app->scene());
     if (!game) {
         logger.error("{}", game.error().message);
         return 1;

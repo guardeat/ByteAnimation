@@ -1,6 +1,7 @@
 #include "options.hpp"
 
 #include <bytee/samples/command_line.hpp>
+#include <bytee/samples/executable_path.hpp>
 
 #include <format>
 #include <string_view>
@@ -16,9 +17,9 @@ std::vector<ModelChoice> find_models(std::span<const std::string_view> files) {
         const std::filesystem::path path{file};
         models.push_back({path.stem().string(), path});
     }
+    const std::filesystem::path assets = beside_executable(BYTEE_ANIM_SAMPLE_ASSETS);
     for (const char* name : {"CesiumMan", "Fox", "RiggedFigure", "RiggedSimple"}) {
-        const std::filesystem::path path =
-            std::filesystem::path{BYTEE_ANIM_SAMPLE_ASSETS} / (std::string{name} + ".glb");
+        const std::filesystem::path path = assets / (std::string{name} + ".glb");
         if (std::filesystem::exists(path)) {
             models.push_back({name, path});
         }
