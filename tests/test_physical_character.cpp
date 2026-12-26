@@ -1,10 +1,10 @@
-// physics module, in a BytePhysics fake world (no physics engine): PhysicalCharacter while animated — the body it
-// builds, what it drives, hit stiffness dips and their recovery, the knock-down threshold, where impulses go, mass,
+// physics module, in a BytePhysics scripted world (no physics engine): PhysicalCharacter while animated — the body
+// it builds, what it drives, hit stiffness dips and their recovery, the knock-down threshold, where impulses go, mass,
 // sleep, creation errors and the body's lifetime.
 
-#include "support/fake_character.hpp"
 #include "support/joints.hpp"
 #include "support/print.hpp"
+#include "support/scripted_character.hpp"
 #include "support/skeletons.hpp"
 
 #include <bytee/anim/physical_character.hpp>
@@ -26,7 +26,7 @@ using anim::JointIndex;
 using bytee::tests::joint;
 using bytee::tests::model_of;
 using math::Vec3;
-using Scene = bytee::tests::FakeScene;
+using Scene = bytee::tests::ScriptedScene;
 using State = anim::ReactionState;
 
 namespace {
@@ -34,8 +34,8 @@ namespace {
 constexpr float k_transform_tolerance = 1e-5f; // float rounding through a few transform products (meters, radians)
 constexpr Vec3 k_light_push{0, 0, -1};         // N·s: ~0.014 m/s for the 70 kg humanoid, far below a knock-down
 
-// Binary fractions (see k_fake_frame): every stiffness below is exact. The hit joint keeps 1/4 of its stiffness (a dip
-// of 3/4), halved per joint of distance, recovering 1/4 per frame (a full dip recovers over 0.5 s: 4 frames).
+// Binary fractions (see k_scripted_frame): every stiffness below is exact. The hit joint keeps 1/4 of its stiffness (a
+// dip of 3/4), halved per joint of distance, recovering 1/4 per frame (a full dip recovers over 0.5 s: 4 frames).
 constexpr anim::ReactionOptions k_hit_options{.hit_stiffness = 0.25f, .hit_spread = 0.5f, .recovery_time = 0.5f};
 constexpr float k_hit_dip = 0.75f;
 constexpr float k_recovery_per_frame = 0.25f;

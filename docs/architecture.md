@@ -20,7 +20,7 @@ bytee::math (ByteMath, sibling directory)
 bytee::anim            core: skeleton, pose, clips, pose algebra, character, goals       (step 1+)
    ↑
 bytee::anim_physics    physical characters on BytePhysics' API (bytee::physics): PhysicalCharacter (steps 12-14, M1)
-                       (a program links one BytePhysics implementation: bytee::physics_jolt or bytee::physics_fake)
+                       (a program links one BytePhysics implementation: bytee::physics_jolt or bytee::physics_scripted)
 bytee::anim_importer   glTF → skeleton, skins, clips (cgltf, private)                     (step 4)
                        (both depend on the core only; neither on the other)
 samples/               ByteRender samples (01_clip_player, 02_fox_hunt, 03_ball_toss; shared samples/common)
@@ -326,7 +326,7 @@ A translation layer between animation and physics:
   ragdoll description, its body an **articulation** in a `physics::World` the game owns and steps.
 - The engine is chosen when the program links (BytePhysics' build-time implementation, its architecture §4):
   games, samples, the Jolt tests and the benchmarks link `bytee::physics_jolt`; logic tests link
-  `bytee::physics_fake`, scripted through `<bytee/physics/fake.hpp>`. There is no virtual dispatch anywhere:
+  `bytee::physics_scripted`, scripted through `<bytee/physics/scripted.hpp>`. There is no virtual dispatch anywhere:
   `PhysicsBackend`, `JoltWorld`, `JoltBackend` and `anim_physics_jolt` were removed (migration M1); Jolt, its registry
   and its build settings are BytePhysics' business now.
 - One character's frame is two calls into the world, whole articulations at a time: `World::drive` (a span of
@@ -437,8 +437,8 @@ A translation layer between animation and physics:
   test that checks its result, errors by their documented `ErrorCode`. Shared helpers in `tests/support/`
   (`joint()` fails the test for an unknown name, `model_of`, `max_rotation_error`, test skeletons, random poses, small
   clips and compiling (`programs.hpp`), physics fixtures: fixed 60 Hz frames, `joint_in_world`, a reacting humanoid
-  `ReactionScene`, worlds with ground and boxes (`physics.hpp`), a character in a fake world `FakeScene`
-  (`fake_character.hpp`)). Files a test writes go to the
+  `ReactionScene`, worlds with ground and boxes (`physics.hpp`), a character in a scripted world `ScriptedScene`
+  (`scripted_character.hpp`)). Files a test writes go to the
   build directory. Property tests on random inputs use fixed seeds; golden runtime-format files of every version the
   loader accepts are in `tests/data/`. Death tests: one executable (`bytee_anim_death_tests`) runs the case named by its
   argument, one ctest entry per case; cases for library asserts run only where the library has asserts (single-config
@@ -470,9 +470,9 @@ A translation layer between animation and physics:
   `test_reaction_states.cpp`, `test_reactions.cpp`) form `bytee_anim_physics_tests` (white-box where they test the
   internal `detail::Ragdoll` in a world; linking `bytee::physics_jolt`). PhysicalCharacter's reaction logic is tested
   without any engine in `bytee_anim_physics_logic_tests` (`test_physical_character.cpp`,
-  `test_physical_character_falls.cpp`; linking `bytee::physics_fake`): in BytePhysics' fake world nothing is
-  simulated, so parts are where the test puts them (`FakeScene` moves them as the motors would, or rigidly, and sets
-  their speed and sleep); drives are read back (`physics::fake::last_drive`, `drive_count`, `teleport_count`) and
+  `test_physical_character_falls.cpp`; linking `bytee::physics_scripted`): in BytePhysics' scripted world nothing is
+  simulated, so parts are where the test puts them (`ScriptedScene` moves them as the motors would, or rigidly, and sets
+  their speed and sleep); drives are read back (`physics::scripted::last_drive`, `drive_count`, `teleport_count`) and
   impulses seen as exact velocity changes, so drive targets and stiffness are checked exactly frame by frame (1/8 s
   frames and binary-fraction options).
 - Benchmarks (`benchmarks/`, option `BYTEE_ANIM_BUILD_BENCHMARKS`): one executable, `bytee_anim_benchmarks`, one

@@ -130,8 +130,8 @@ function(bytee_anim_add_bytephysics)
         return()
     endif()
     bytee_anim_find_library(source_dir BytePhysics "${BYTEE_ANIM_BYTEPHYSICS_DIR}"
-        a77a2bacfb4fccb9bb8baf394595535c322aa94c
-        048e8667f94712e13c8d145182289e399ae3328057c9eb7179794cf0e687142b)
+        12a72128d6e9789197a84d4f7c8fa62dadea3aad
+        700a87aa6ff1680cef487bd82bbc15d83502104f2308af774b78bf2924c8033f)
     set(BYTEE_PHYSICS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(BYTEE_PHYSICS_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
     set(BYTEE_PHYSICS_BUILD_JOLT ${BYTEE_ANIM_BUILD_PHYSICS_JOLT} CACHE BOOL "" FORCE)

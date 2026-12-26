@@ -68,12 +68,12 @@ if(BYTEE_ANIM_BUILD_IMPORTER)
     endif()
 endif()
 
-# Physics logic tests: PhysicalCharacter in a BytePhysics fake world (bytee::physics_fake: nothing simulated, parts
-# where the test puts them) — exact and deterministic.
+# Physics logic tests: PhysicalCharacter in a BytePhysics scripted world (bytee::physics_scripted: nothing simulated,
+# parts where the test puts them) — exact and deterministic.
 if(BYTEE_ANIM_BUILD_PHYSICS)
     bytee_anim_add_test_executable(bytee_anim_physics_logic_tests
         SOURCES test_physical_character.cpp test_physical_character_falls.cpp
-        LIBRARIES bytee::anim_physics bytee::physics_fake
+        LIBRARIES bytee::anim_physics bytee::physics_scripted
     )
 endif()
 

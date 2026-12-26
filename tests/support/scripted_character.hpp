@@ -1,8 +1,8 @@
 #pragma once
 
-// A PhysicalCharacter in a BytePhysics fake world (bytee::physics_fake: nothing is simulated, so every part is where
-// the test puts it): the small humanoid (meters) standing in its rest pose, fixed frames of 1/8 s. Scripts move the
-// parts as the motors would, or rigidly, and set their speed and sleep.
+// A PhysicalCharacter in a BytePhysics scripted world (bytee::physics_scripted: nothing is simulated, so every part is
+// where the test puts it): the small humanoid (meters) standing in its rest pose, fixed frames of 1/8 s. Scripts move
+// the parts as the motors would, or rigidly, and set their speed and sleep.
 
 #include "support/skeletons.hpp"
 
@@ -11,7 +11,7 @@
 #include <bytee/anim/ragdoll.hpp>
 #include <bytee/anim/skeleton.hpp>
 #include <bytee/math/transform.hpp>
-#include <bytee/physics/fake.hpp>
+#include <bytee/physics/scripted.hpp>
 #include <bytee/physics/world.hpp>
 
 #include <doctest/doctest.h>
@@ -27,14 +27,14 @@ namespace bytee::tests {
 
 // One frame: 1/8 s. With option times and stiffness that are binary fractions too, every product and difference the
 // reaction logic computes is exact, so checks compare stiffness exactly.
-inline constexpr float k_fake_frame = 0.125f;
+inline constexpr float k_scripted_frame = 0.125f;
 
-// The number of whole fake frames in `seconds`.
-[[nodiscard]] inline int fake_frames_in(float seconds) {
-    return static_cast<int>(std::lround(seconds / k_fake_frame));
+// The number of whole scripted frames in `seconds`.
+[[nodiscard]] inline int scripted_frames_in(float seconds) {
+    return static_cast<int>(std::lround(seconds / k_scripted_frame));
 }
 
-struct FakeScene {
+struct ScriptedScene {
     anim::Skeleton skeleton;
     physics::World world = *physics::World::create();
     anim::Pose animated{skeleton}; // the animation every frame: the rest pose until the test changes it
@@ -43,8 +43,8 @@ struct FakeScene {
     std::vector<math::Transform> built; // every part's world transform at creation
 
     // In humanoid(), every joint has a part and part i is joint i, so joints index the parts directly.
-    explicit FakeScene(const anim::ReactionOptions& options = {}, const math::Transform& placement = {},
-                       anim::Skeleton body = humanoid())
+    explicit ScriptedScene(const anim::ReactionOptions& options = {}, const math::Transform& placement = {},
+                           anim::Skeleton body = humanoid())
         : skeleton(std::move(body))
         , desc(*anim::make_ragdoll_desc(skeleton)) {
         anim::Result<anim::PhysicalCharacter> created =
@@ -61,23 +61,25 @@ struct FakeScene {
     }
     // The last drive: one entry per part (zero strength everywhere before the first).
     [[nodiscard]] std::span<const physics::PartDrive> drive() const {
-        return physics::fake::last_drive(world, articulation());
+        return physics::scripted::last_drive(world, articulation());
     }
-    [[nodiscard]] std::uint32_t drive_count() const { return physics::fake::drive_count(world, articulation()); }
-    [[nodiscard]] std::uint32_t teleport_count() const { return physics::fake::teleport_count(world, articulation()); }
+    [[nodiscard]] std::uint32_t drive_count() const { return physics::scripted::drive_count(world, articulation()); }
+    [[nodiscard]] std::uint32_t teleport_count() const {
+        return physics::scripted::teleport_count(world, articulation());
+    }
     // Every part's world transform now.
     [[nodiscard]] std::vector<math::Transform> transforms() const {
         std::vector<math::Transform> out(parts());
         world.read(articulation(), out);
         return out;
     }
-    // A part's linear velocity: the fake applies impulses exactly (Δv = impulse / mass).
+    // A part's linear velocity: the scripted world applies impulses exactly (Δv = impulse / mass).
     [[nodiscard]] math::Vec3 velocity(std::size_t part) const { return world.linear_velocity(part_body(part)); }
 
     // Runs `count` frames of the animation (the world does not step: the parts are where the test scripts them).
     void run_frames(int count) {
         for (int frame = 0; frame < count; ++frame) {
-            character->update(animated, k_fake_frame);
+            character->update(animated, k_scripted_frame);
         }
     }
 
@@ -115,7 +117,7 @@ struct FakeScene {
     // Script: whether the body sleeps.
     void set_asleep(bool asleep) {
         for (std::uint32_t i = 0; i < parts(); ++i) {
-            physics::fake::set_asleep(world, part_body(i), asleep);
+            physics::scripted::set_asleep(world, part_body(i), asleep);
         }
     }
 
@@ -123,7 +125,7 @@ struct FakeScene {
     void lie(const math::Transform& motion, float settle_time) {
         character->fall();
         move_rigidly(motion);
-        run_frames(fake_frames_in(settle_time));
+        run_frames(scripted_frames_in(settle_time));
         REQUIRE(character->state() == anim::ReactionState::Lying);
     }
 

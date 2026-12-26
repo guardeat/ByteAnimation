@@ -25,7 +25,7 @@ and standalone: the core depends only on ByteMath. **Performance is a primary go
 ## Architecture rules (non-negotiable)
 1. Layering: `bytee::math` (ByteMath) ← `anim` core ← `anim_physics` (`PhysicalCharacter` on BytePhysics' API,
    `bytee::physics`) ← tools / samples / user code, which link one BytePhysics implementation (`bytee::physics_jolt`,
-   or `bytee::physics_fake` for logic tests). Lower layers never include higher ones. The core has **no dependency
+   or `bytee::physics_scripted` for logic tests). Lower layers never include higher ones. The core has **no dependency
    besides ByteMath and the standard library**; nothing in ByteAnimation knows Jolt.
 2. Third-party code (cgltf, ByteRender, doctest) is linked `PRIVATE` to the module that needs it and never
    appears in core headers. **ByteRender is used only by samples and visual tests**; it does not depend on ByteMath

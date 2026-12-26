@@ -68,7 +68,7 @@ samples run (zero noise) → one commit.
 ## Phase 6 — BytePhysics (approved 2026-11-26: D3, no mode wrapping a game's own Jolt)
 - [x] **Step M1 — Physics on BytePhysics.** `anim_physics` on BytePhysics' API: `PhysicalCharacter::create(physics::World&,
   ...)` with a layer; its body an articulation (`articulation()`, `part_joint()`); `PhysicsBackend`, `JoltWorld`,
-  `JoltBackend` and `anim_physics_jolt` removed; logic tests on `bytee::physics_fake`, Jolt tests and benchmarks on
+  `JoltBackend` and `anim_physics_jolt` removed; logic tests on `bytee::physics_scripted`, Jolt tests and benchmarks on
   `bytee::physics_jolt`; samples on BytePhysics with `FixedStepper` (Ball Toss without raw Jolt). One step because
   removing the backend breaks every user at once; the old M2 (tests) and M4 (docs) are part of it.
 - [x] **Step M2 — Exact hits.** Ball Toss: contact events name the part a ball struck; the hit goes to that part's

@@ -1,6 +1,6 @@
 # bytee::anim_physics — physical characters on BytePhysics' API (bytee::physics), independent of the engine behind it:
 # ragdoll descriptions and PhysicalCharacter. A program links one BytePhysics implementation (bytee::physics_jolt, or
-# bytee::physics_fake for logic tests).
+# bytee::physics_scripted for logic tests).
 add_library(bytee_anim_physics STATIC
     src/physical_character.cpp
     src/ragdoll.cpp

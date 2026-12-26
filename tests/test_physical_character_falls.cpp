@@ -1,9 +1,9 @@
-// physics module, in a BytePhysics fake world (no physics engine): PhysicalCharacter falling, settling, lying, facing
-// and getting up — the motors in each state, the timers frame by frame, where it gets up and how it blends back.
+// physics module, in a BytePhysics scripted world (no physics engine): PhysicalCharacter falling, settling, lying,
+// facing and getting up — the motors in each state, the timers frame by frame, where it gets up and how it blends back.
 
-#include "support/fake_character.hpp"
 #include "support/joints.hpp"
 #include "support/print.hpp"
+#include "support/scripted_character.hpp"
 
 #include <bytee/anim/physical_character.hpp>
 
@@ -21,7 +21,7 @@ using anim::JointIndex;
 using bytee::tests::joint;
 using bytee::tests::model_of;
 using math::Vec3;
-using Scene = bytee::tests::FakeScene;
+using Scene = bytee::tests::ScriptedScene;
 using State = anim::ReactionState;
 
 namespace {
