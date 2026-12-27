@@ -115,7 +115,7 @@ int App::run(const FrameCallbacks& callbacks, std::optional<std::uint64_t> max_f
 }
 
 void App::begin_frame(float seconds) {
-    ui_->begin_frame(window_, platform_.events(), seconds);
+    ui_->begin_frame(platform_, window_, seconds);
     input_.begin_frame();
     for (const platform::Event& event : platform_.events()) {
         if (!ui_->consumes(event)) {

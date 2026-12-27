@@ -49,8 +49,8 @@ endfunction()
 
 # BytePlatform on GLFW, and Dear ImGui fed from its events (bytee_platform_sample_imgui).
 bytee_anim_find_library(byteplatform_dir BytePlatform "${BYTEE_ANIM_BYTEPLATFORM_DIR}"
-    72790f236de842af7bd99b59ba0d607d4269bbc5
-    4fbc94a14cfbe5c5734af53b8e5d6ee072dd5abf67ae8cec55664076cbbfab13)
+    8b2dcc00230c9ebf33245b82f1fcdeed6974d169
+    e630068d77547d7b0dbb09f0f9af0a07afb59a654ac798715d30944d8d3c49dd)
 if(NOT TARGET bytee::platform)
     add_subdirectory("${byteplatform_dir}" "${PROJECT_BINARY_DIR}/_deps/byteplatform" EXCLUDE_FROM_ALL)
 endif()
