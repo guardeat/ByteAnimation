@@ -15,7 +15,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 include(bytee_anim_options)
 
-# Objective-C++ for the macOS sample window helper (attaches a CAMetalLayer); languages must be enabled at top level.
+# Objective-C++ for the samples' windows (BytePlatform on macOS); languages must be enabled at top level.
 if(APPLE AND BYTEE_ANIM_BUILD_SAMPLES)
     enable_language(OBJCXX)
 endif()

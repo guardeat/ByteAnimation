@@ -1,7 +1,8 @@
 # ByteRender samples. ByteRender is used here only: the libraries never depend on it.
 #
-# The window and Dear ImGui helpers are ByteRender's own sample helpers (samples/common), compiled from the ByteRender
-# source tree rather than copied; ByteRender's engine libraries come from add_subdirectory.
+# Windows, input and the frame clock are BytePlatform's. The pass that draws Dear ImGui is ByteRender's own sample helper
+# (samples/common) and what feeds it input is BytePlatform's (samples/imgui): both are compiled from those source trees
+# rather than copied. The libraries themselves come from add_subdirectory.
 
 bytee_anim_find_library(byterender_dir ByteRender "${BYTEE_ANIM_BYTERENDER_DIR}"
     e3b1fc9f613e51992126375a8fd929a8a25277af
@@ -46,27 +47,21 @@ function(bytee_anim_add_shaders target)
     target_include_directories(${target} PRIVATE "${output_dir}")
 endfunction()
 
-# Window (GLFW) and Dear ImGui helpers.
-bytee_fetch_glfw()
-bytee_fetch_imgui()
-if(APPLE)
-    set(native_window_source "${byterender_common}/native_window_macos.mm")
-elseif(WIN32)
-    set(native_window_source "${byterender_common}/native_window_win32.cpp")
-else()
-    set(native_window_source "${byterender_common}/native_window_linux.cpp")
+# BytePlatform on GLFW, and Dear ImGui fed from its events (bytee_platform_sample_imgui).
+bytee_anim_find_library(byteplatform_dir BytePlatform "${BYTEE_ANIM_BYTEPLATFORM_DIR}"
+    72790f236de842af7bd99b59ba0d607d4269bbc5
+    4fbc94a14cfbe5c5734af53b8e5d6ee072dd5abf67ae8cec55664076cbbfab13)
+if(NOT TARGET bytee::platform)
+    add_subdirectory("${byteplatform_dir}" "${PROJECT_BINARY_DIR}/_deps/byteplatform" EXCLUDE_FROM_ALL)
 endif()
-add_library(bytee_anim_sample_window STATIC "${byterender_common}/sample_window.cpp" "${native_window_source}")
-target_include_directories(bytee_anim_sample_window PUBLIC "${byterender_common}")
-target_link_libraries(bytee_anim_sample_window PUBLIC bytee::rhi PRIVATE glfw)
-if(APPLE)
-    target_link_libraries(bytee_anim_sample_window PRIVATE "-framework QuartzCore" "-framework AppKit")
+if(NOT TARGET bytee_platform_sample_imgui)
+    add_subdirectory("${byteplatform_dir}/samples/imgui" "${PROJECT_BINARY_DIR}/_deps/byteplatform_imgui"
+        EXCLUDE_FROM_ALL)
 endif()
-bytee_anim_configure_target(bytee_anim_sample_window)
 
 add_library(bytee_anim_sample_imgui STATIC "${byterender_common}/imgui_pass.cpp")
 target_include_directories(bytee_anim_sample_imgui PUBLIC "${byterender_common}")
-target_link_libraries(bytee_anim_sample_imgui PUBLIC bytee::render_graph bytee_imgui)
+target_link_libraries(bytee_anim_sample_imgui PUBLIC bytee::render_graph bytee_platform_sample_imgui)
 bytee_anim_add_shaders(bytee_anim_sample_imgui SOURCES "${byterender_common}/shaders/imgui.vert"
                                                        "${byterender_common}/shaders/imgui.frag")
 bytee_anim_configure_target(bytee_anim_sample_imgui)
@@ -77,8 +72,9 @@ add_library(bytee_anim_sample_common STATIC common/src/app.cpp common/src/charac
                                             common/src/executable_path.cpp common/src/gpu.cpp
                                             common/src/model_info.cpp common/src/offscreen.cpp
                                             common/src/player_input.cpp common/src/scene_pass.cpp common/src/species.cpp)
-target_include_directories(bytee_anim_sample_common PUBLIC common/include)
-target_link_libraries(bytee_anim_sample_common PUBLIC bytee_anim_sample_window bytee_anim_sample_imgui bytee::render_graph bytee_imgui
+target_include_directories(bytee_anim_sample_common PUBLIC common/include
+                                                    PRIVATE "${byteplatform_dir}/samples/byterender")
+target_link_libraries(bytee_anim_sample_common PUBLIC bytee::platform_glfw bytee_anim_sample_imgui bytee::render_graph
                                                       bytee::anim_importer bytee::anim_physics PRIVATE bytee_anim_cgltf)
 bytee_anim_add_shaders(bytee_anim_sample_common SOURCES common/shaders/skinned.vert common/shaders/skinned.frag
                                                         common/shaders/ground.vert common/shaders/ground.frag

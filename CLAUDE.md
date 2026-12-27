@@ -27,9 +27,9 @@ and standalone: the core depends only on ByteMath. **Performance is a primary go
    `bytee::physics`) ← tools / samples / user code, which link one BytePhysics implementation (`bytee::physics_jolt`,
    or `bytee::physics_scripted` for logic tests). Lower layers never include higher ones. The core has **no dependency
    besides ByteMath and the standard library**; nothing in ByteAnimation knows Jolt.
-2. Third-party code (cgltf, ByteRender, doctest) is linked `PRIVATE` to the module that needs it and never
-   appears in core headers. **ByteRender is used only by samples and visual tests**; it does not depend on ByteMath
-   or ByteAnimation.
+2. Third-party code (cgltf, ByteRender, BytePlatform, doctest) is linked `PRIVATE` to the module that needs it and never
+   appears in core headers. **ByteRender and BytePlatform are used only by samples and visual tests**;
+   neither depends on ByteAnimation.
 3. **No static classes, no singletons, no global mutable state.** Every object is an instance.
 4. **Shared data is immutable; per-character state is small.** Skeletons, clips and compiled pose programs are built
    once, never change, and are shared (by reference) across characters and threads. Each character owns only its

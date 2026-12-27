@@ -415,7 +415,8 @@ A translation layer between animation and physics:
 ## 13. Build and testing
 - CMake static library `bytee::anim` (C++23), linking `bytee::math` publicly. ByteMath comes from
   `BYTEE_ANIM_BYTEMATH_DIR` unless a `bytee::math` target already exists.
-- The ByteEngine libraries (`BYTEE_ANIM_BYTEMATH_DIR`, `BYTEE_ANIM_BYTEPHYSICS_DIR`, `BYTEE_ANIM_BYTERENDER_DIR`) come
+- The ByteEngine libraries (`BYTEE_ANIM_BYTEMATH_DIR`, `BYTEE_ANIM_BYTEPHYSICS_DIR`, `BYTEE_ANIM_BYTERENDER_DIR`,
+  `BYTEE_ANIM_BYTEPLATFORM_DIR`) come
   from the sibling directory when there is one, so they are developed together; an empty option fetches the commit pinned
   (with its SHA-256) in `cmake/bytee_anim_dependencies.cmake` / `samples/CMakeLists.txt`. Move a pin when ByteAnimation
   needs something newer.
@@ -490,15 +491,18 @@ A translation layer between animation and physics:
   `ctest -LE benchmark`), judged by exit code. Output is the result lines only.
 - Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds where glslangValidator is found) builds the samples with ByteRender from
   `BYTEE_ANIM_BYTERENDER_DIR` (added with `add_subdirectory`; needs Vulkan).
-  The window and ImGui helpers are ByteRender's own sample helpers (`samples/common`), compiled from its tree;
-  ByteRender itself is not modified and depends on neither ByteMath nor ByteAnimation.
+  Windows, input and the frame clock are BytePlatform's (`bytee::platform_glfw`, from `BYTEE_ANIM_BYTEPLATFORM_DIR`).
+  The pass that draws Dear ImGui is ByteRender's own sample helper (`samples/common`), what feeds it input is
+  BytePlatform's (`samples/imgui`); both are compiled from those trees. Neither library is modified, and neither
+  depends on ByteAnimation.
 
 ## 14. Samples
 - `samples/common` (`bytee_anim_sample_common`, headers under `<bytee/samples/...>` so they never clash with
-  ByteRender's own `samples/common` headers): `App` (window, GPU, swapchain, ImGui, the scene and HUD passes, the
-  render graph and the frame loop; a sample supplies `update` / `build_ui` / `submit` callbacks), `CommandLine` (declared
+  ByteRender's own `samples/common` headers): `App` (platform, window, GPU, swapchain, ImGui, the scene and HUD passes,
+  the render graph and the frame loop; a sample supplies `update` / `build_ui` / `submit` callbacks and reads
+  `input()`, which is without what the UI took), `CommandLine` (declared
   options, flags and positional arguments; unknown options are errors; the common `--frames`, `--screenshot`,
-  `--time`), GPU setup, ImGui session, character models (glTF meshes via cgltf), model facts (`joint_containing`,
+  `--time`), GPU setup, character models (glTF meshes via cgltf), model facts (`joint_containing`,
   `estimate_facing`), skin matrices, `ScenePass` (ground, any number of skinned meshes — rigid props are one-joint
   skins — and lines; draw data copied per frame into buffers sized once), offscreen PPM screenshots. Shaders in
   `samples/common/shaders`. Cameras stay in their samples (each has one: orbit, follow).

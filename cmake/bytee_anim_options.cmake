@@ -51,3 +51,4 @@ bytee_anim_library_dir_option(BYTEE_ANIM_BYTEMATH_DIR ByteMath "used unless a by
 bytee_anim_library_dir_option(BYTEE_ANIM_BYTEPHYSICS_DIR BytePhysics
     "used unless a bytee::physics target already exists")
 bytee_anim_library_dir_option(BYTEE_ANIM_BYTERENDER_DIR ByteRender "samples only")
+bytee_anim_library_dir_option(BYTEE_ANIM_BYTEPLATFORM_DIR BytePlatform "samples only")

@@ -140,7 +140,6 @@ int main(int argc, char** argv) {
     }
     viewer.mesh = *mesh;
     viewer.camera.frame(player->center(), player->size());
-    samples::OrbitControls camera_controls;
     std::optional<std::size_t> switch_to; // picked in the panel or by automation, applied at the next update
 
     const int exit_code = app->run(
@@ -149,7 +148,7 @@ int main(int argc, char** argv) {
                  BYTEE_TRY(switch_model(viewer, *app, options->models[*switch_to], *switch_to, logger));
                  switch_to.reset();
              }
-             camera_controls.update(viewer.camera, app->window(), seconds, player->size());
+             samples::control(viewer.camera, app->input(), seconds, player->size());
              if (options->max_frames) {
                  switch_to =
                      automate(*player, viewer.camera, app->frames(), *options->max_frames, options->models.size());

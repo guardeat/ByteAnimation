@@ -3,11 +3,9 @@
 // What the player of a third-person sample does this frame, read from the mouse and keyboard. Clicking captures the
 // mouse (that click does nothing else); Escape frees it, so the HUD can be used.
 
-#include "sample_window.hpp"
-
 #include <bytee/math/vec.hpp>
-
-#include <optional>
+#include <bytee/platform/input.hpp>
+#include <bytee/platform/window.hpp>
 
 namespace bytee::samples {
 
@@ -21,15 +19,7 @@ struct PlayerInput {
     bool action_pressed = false;    // E went down this frame
 };
 
-class PlayerInputReader {
-private:
-    std::optional<CursorPosition> last_cursor_;
-    bool primary_was_down_ = false;
-    bool secondary_was_down_ = false;
-    bool action_was_down_ = false;
-
-public:
-    [[nodiscard]] PlayerInput read(const SampleWindow& window);
-};
+// Captures and frees the cursor of `window`.
+[[nodiscard]] PlayerInput read_player_input(platform::Window& window, const platform::Input& input);
 
 } // namespace bytee::samples

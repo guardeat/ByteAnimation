@@ -98,10 +98,9 @@ int main(int argc, char** argv) {
         logger.error("{}", game.error().message);
         return 1;
     }
-    samples::PlayerInputReader input_reader;
     const int exit_code = app->run(
         {.update = [&](float seconds) -> core::Result<void> {
-             const samples::PlayerInput player = input_reader.read(app->window());
+             const samples::PlayerInput player = samples::read_player_input(app->window(), app->input());
              if (player.action_pressed) {
                  (*game)->options().loose_arms = !(*game)->options().loose_arms;
              }

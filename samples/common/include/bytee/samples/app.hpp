@@ -4,19 +4,19 @@
 // render graph — and its frame loop. A sample supplies what happens in a frame:
 //
 //   std::unique_ptr<App> app = App::create({.title = "Fox Hunt"}, logger);
-//   return app->run({.update = [&](float seconds) -> core::Result<void> { game.update(input(), seconds); return {}; },
+//   return app->run({.update = [&](float seconds) -> core::Result<void> { game.update(app->input(), seconds); return
+//   {}; },
 //                    .build_ui = [&] { build_hud(game); },
 //                    .submit = [&](ScenePass& scene, float aspect) { game.submit(scene, aspect); }},
 //                   options.max_frames);
 
+#include "imgui_bridge.hpp"
 #include "imgui_pass.hpp"
-#include "sample_window.hpp"
 
 #include <bytee/core/log.hpp>
-#include <bytee/core/types.hpp>
+#include <bytee/platform/bytee_platform.hpp>
 #include <bytee/render/graph/render_graph.hpp>
 #include <bytee/samples/gpu.hpp>
-#include <bytee/samples/imgui_session.hpp>
 #include <bytee/samples/scene_pass.hpp>
 
 #include <cstdint>
@@ -29,7 +29,7 @@ namespace bytee::samples {
 
 struct AppDesc {
     std::string_view title;
-    core::Extent2D size{.width = 1280, .height = 800}; // window size in screen points
+    platform::Size size{.width = 1280, .height = 800}; // points
     std::uint32_t frames_in_flight = 2;
 };
 
@@ -43,13 +43,15 @@ struct FrameCallbacks {
 
 class App {
 private:
-    struct Key {}; // only create() constructs apps
+    struct Private {}; // only create() constructs apps
 
     core::Logger* logger_;
-    SampleWindow window_;
+    platform::Platform platform_;
+    platform::Window window_;
+    platform::Input input_;    // what the UI does not take
     std::unique_ptr<Gpu> gpu_; // on the heap: the swapchain and the passes keep pointers to its device
     render::rhi::Swapchain swapchain_;
-    std::unique_ptr<ImGuiSession> imgui_;
+    std::unique_ptr<ImGuiBridge> ui_;
     ScenePass scene_;
     ImGuiPass hud_;
     std::unique_ptr<render::RenderGraph> graph_;
@@ -59,8 +61,8 @@ public:
     // Opens the window and creates everything; failures are logged (null). `logger` must outlive the app.
     [[nodiscard]] static std::unique_ptr<App> create(const AppDesc& desc, core::Logger& logger);
 
-    App(Key, core::Logger& logger, SampleWindow window, std::unique_ptr<Gpu> gpu, render::rhi::Swapchain swapchain,
-        std::unique_ptr<ImGuiSession> imgui, ScenePass scene, ImGuiPass hud);
+    App(Private, core::Logger& logger, platform::Platform platform, platform::Window window, std::unique_ptr<Gpu> gpu,
+        render::rhi::Swapchain swapchain, std::unique_ptr<ImGuiBridge> ui, ScenePass scene, ImGuiPass hud);
     App(const App&) = delete;
     App& operator=(const App&) = delete;
     ~App();
@@ -71,10 +73,14 @@ public:
 
     [[nodiscard]] ScenePass& scene() noexcept { return scene_; }
     [[nodiscard]] render::rhi::Device& device() noexcept { return gpu_->device; }
-    [[nodiscard]] const SampleWindow& window() const noexcept { return window_; }
+    [[nodiscard]] platform::Window& window() noexcept { return window_; }
+    // This frame's keyboard and mouse, without what went to the UI (typing into it, clicking its widgets).
+    [[nodiscard]] const platform::Input& input() const noexcept { return input_; }
     [[nodiscard]] std::uint64_t frames() const noexcept { return frames_; }
 
 private:
+    // Starts the frame's UI and reads its input.
+    void begin_frame(float seconds);
     [[nodiscard]] core::Result<void> render(render::rhi::SwapchainFrame frame);
 };
 

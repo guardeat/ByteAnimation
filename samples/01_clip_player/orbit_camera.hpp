@@ -2,14 +2,12 @@
 
 // A camera orbiting the character, and its mouse / keyboard controls.
 
-#include "sample_window.hpp"
-
 #include <bytee/math/mat.hpp>
 #include <bytee/math/projection.hpp>
 #include <bytee/math/vec.hpp>
+#include <bytee/platform/input.hpp>
 
 #include <cmath>
-#include <optional>
 
 namespace bytee::samples {
 
@@ -35,14 +33,8 @@ struct OrbitCamera {
     [[nodiscard]] math::Mat4 view() const noexcept { return math::look_at(position(), target); }
 };
 
-// Drag with the left mouse button to orbit (a drag that starts over the UI belongs to the UI), W / S to zoom.
-class OrbitControls {
-private:
-    std::optional<CursorPosition> drag_from_;
-
-public:
-    // Applies the input polled this frame; the zoom keeps `camera` between 0.3 and 8 times `size` (the model's).
-    void update(OrbitCamera& camera, const SampleWindow& window, float seconds, float size);
-};
+// Drag with the left mouse button to orbit, W / S to zoom; the zoom keeps the distance between 0.3 and 8 times `size`
+// (the model's). `input` is without what the UI takes, so a drag that starts over the UI belongs to the UI.
+void control(OrbitCamera& camera, const platform::Input& input, float seconds, float size);
 
 } // namespace bytee::samples

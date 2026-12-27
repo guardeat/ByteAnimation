@@ -1,7 +1,7 @@
+#include "to_native_window.hpp"
+
 #include <bytee/samples/app.hpp>
 
-#include <algorithm>
-#include <chrono>
 #include <imgui.h>
 #include <string>
 #include <utility>
@@ -10,10 +10,23 @@ namespace bytee::samples {
 
 namespace rhi = render::rhi;
 
+namespace {
+
+core::Extent2D to_extent(platform::Size size) noexcept {
+    return {.width = size.width, .height = size.height};
+}
+
+} // namespace
+
 std::unique_ptr<App> App::create(const AppDesc& desc, core::Logger& logger) {
-    core::Result<SampleWindow> window = create_sample_window(desc.title, desc.size);
+    platform::Result<platform::Platform> platform = platform::Platform::create();
+    if (!platform) {
+        logger.error("{}", platform.error().message);
+        return nullptr;
+    }
+    platform::Result<platform::Window> window = platform->create_window({.title = desc.title, .size = desc.size});
     if (!window) {
-        logger.error("{}", window.error().message());
+        logger.error("{}", window.error().message);
         return nullptr;
     }
     std::optional<Gpu> created_gpu = create_gpu(logger);
@@ -22,16 +35,15 @@ std::unique_ptr<App> App::create(const AppDesc& desc, core::Logger& logger) {
     }
     // Moved to the heap before anything points at its device: the app then takes it without moving the device.
     auto gpu = std::make_unique<Gpu>(*std::move(created_gpu));
-    core::Result<rhi::Swapchain> swapchain = gpu->device.create_swapchain({.window = window->native(),
-                                                                           .extent = window->framebuffer_extent(),
-                                                                           .frames_in_flight = desc.frames_in_flight});
+    core::Result<rhi::Swapchain> swapchain =
+        gpu->device.create_swapchain({.window = to_native_window(window->native_handle()),
+                                      .extent = to_extent(window->framebuffer_size()),
+                                      .frames_in_flight = desc.frames_in_flight});
     if (!swapchain) {
         logger.error("cannot create a swapchain: {}", swapchain.error().message());
         return nullptr;
     }
-    // ImGui's context first: the HUD pass builds its font texture from it. The session keeps the GLFW window, which
-    // moving the SampleWindow into the app does not change.
-    auto imgui = std::make_unique<ImGuiSession>(*window);
+    auto ui = std::make_unique<ImGuiBridge>(); // first: the HUD pass builds its font texture from ImGui's context
     core::Result<ScenePass> scene = create_scene_pass(gpu->device, swapchain->format(), desc.frames_in_flight);
     core::Result<ImGuiPass> hud = create_imgui_pass(gpu->device, swapchain->format(), desc.frames_in_flight);
     if (!scene || !hud) {
@@ -40,17 +52,18 @@ std::unique_ptr<App> App::create(const AppDesc& desc, core::Logger& logger) {
     }
     logger.info("{} on {} at {}x{}", desc.title, gpu->device.adapter().name, swapchain->extent().width,
                 swapchain->extent().height);
-    return std::make_unique<App>(Key{}, logger, *std::move(window), std::move(gpu), *std::move(swapchain),
-                                 std::move(imgui), *std::move(scene), *std::move(hud));
+    return std::make_unique<App>(Private{}, logger, *std::move(platform), *std::move(window), std::move(gpu),
+                                 *std::move(swapchain), std::move(ui), *std::move(scene), *std::move(hud));
 }
 
-App::App(Key, core::Logger& logger, SampleWindow window, std::unique_ptr<Gpu> gpu, rhi::Swapchain swapchain,
-         std::unique_ptr<ImGuiSession> imgui, ScenePass scene, ImGuiPass hud)
+App::App(Private, core::Logger& logger, platform::Platform platform, platform::Window window, std::unique_ptr<Gpu> gpu,
+         rhi::Swapchain swapchain, std::unique_ptr<ImGuiBridge> ui, ScenePass scene, ImGuiPass hud)
     : logger_(&logger)
+    , platform_(std::move(platform))
     , window_(std::move(window))
     , gpu_(std::move(gpu))
     , swapchain_(std::move(swapchain))
-    , imgui_(std::move(imgui))
+    , ui_(std::move(ui))
     , scene_(std::move(scene))
     , hud_(std::move(hud))
     , graph_(std::make_unique<render::RenderGraph>(gpu_->device)) {}
@@ -58,25 +71,28 @@ App::App(Key, core::Logger& logger, SampleWindow window, std::unique_ptr<Gpu> gp
 App::~App() = default;
 
 int App::run(const FrameCallbacks& callbacks, std::optional<std::uint64_t> max_frames) {
-    using Clock = std::chrono::steady_clock;
-    Clock::time_point last_time = Clock::now();
+    platform::FrameClock clock;
+    bool minimized = false;
     while (!window_.should_close() && (!max_frames || frames_ < *max_frames)) {
-        window_.poll_events();
-        const Clock::time_point now = Clock::now();
-        const float seconds = std::min(std::chrono::duration<float>(now - last_time).count(), 0.1f);
-        last_time = now;
+        if (minimized) {
+            platform_.wait(); // sleep until something happens instead of spinning
+        } else {
+            platform_.poll();
+        }
+        const float seconds = clock.tick();
+        begin_frame(seconds);
 
-        swapchain_.resize(window_.framebuffer_extent()); // no-op unless the size changed
+        swapchain_.resize(to_extent(window_.framebuffer_size())); // no-op unless the size changed
         core::Result<rhi::SwapchainFrame> frame = swapchain_.acquire();
         if (!frame) {
             logger_->error("acquire failed: {}", frame.error().message());
             return 1;
         }
-        if (!frame->is_valid()) {
-            window_.wait_events(); // minimized: sleep until something happens instead of spinning
+        minimized = !frame->is_valid();
+        if (minimized) {
+            ImGui::EndFrame(); // nothing to draw the UI on
             continue;
         }
-        imgui_->new_frame();
         if (core::Result<void> updated = callbacks.update(seconds); !updated) {
             logger_->error("{}", updated.error().message());
             return 1;
@@ -96,6 +112,16 @@ int App::run(const FrameCallbacks& callbacks, std::optional<std::uint64_t> max_f
         return 1;
     }
     return 0;
+}
+
+void App::begin_frame(float seconds) {
+    ui_->begin_frame(window_, platform_.events(), seconds);
+    input_.begin_frame();
+    for (const platform::Event& event : platform_.events()) {
+        if (!ui_->consumes(event)) {
+            input_.apply(event);
+        }
+    }
 }
 
 core::Result<void> App::render(rhi::SwapchainFrame frame) {

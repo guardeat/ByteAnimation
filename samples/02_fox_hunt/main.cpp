@@ -98,11 +98,11 @@ int main(int argc, char** argv) {
         logger.error("{}", game.error().message);
         return 1;
     }
-    samples::PlayerInputReader input_reader;
     const int exit_code =
         app->run({.update = [&](float seconds) -> core::Result<void> {
                       const samples::GameInput input =
-                          options->max_frames ? (*game)->autopilot() : to_game_input(input_reader.read(app->window()));
+                          options->max_frames ? (*game)->autopilot()
+                                              : to_game_input(samples::read_player_input(app->window(), app->input()));
                       (*game)->update(input, seconds);
                       return {};
                   },

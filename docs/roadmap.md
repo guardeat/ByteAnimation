@@ -82,6 +82,8 @@ samples run (zero noise) → one commit.
   is no sibling directory; README with a complete example.
 - [x] **Step 16 — Relocatable.** No absolute paths in samples and tests; `cmake --fresh` is enough after moving the
   directory; samples off by default without the Vulkan SDK's shader compiler.
+- [x] **Step 17 — Samples on BytePlatform.** Windows, input, the frame clock and what feeds Dear ImGui come from
+  BytePlatform instead of the window helpers compiled from ByteRender's `samples/common`.
 
 ## Later
 - State rules (conditional transitions), root rotation extraction
