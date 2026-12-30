@@ -167,6 +167,9 @@ public:
     // Events crossed during the last update (cleared by the next one; at most k_max_events per update).
     [[nodiscard]] std::span<const CharacterEvent> events() const noexcept { return events_; }
     [[nodiscard]] const RootMotion& root_motion() const noexcept { return root_motion_; }
+    // What extract_root_motion took out of the pose during the last update, in model space: move the character by it,
+    // scaled and turned like the model, and the feet stay where they are. Zero when nothing is extracted.
+    [[nodiscard]] math::Vec3 extracted_motion() const noexcept;
     [[nodiscard]] bool is_fading() const noexcept { return inertia_.is_active(); }
 
     // The playing program's state (advanced control: clip times, sync phases); null before the first play().

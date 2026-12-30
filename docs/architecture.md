@@ -286,7 +286,8 @@ Flow of a frame: **program → local pose → goals → physics → model pose �
 - **Root motion** (`root_motion()`): `ProgramState::joint_delta(joint)` runs the program for that single joint, each
   clip contributing its movement between its previous and current time (`clip_advance`, loops unwrapped), weighted
   like the pose. With `extract_root_motion` the joint's horizontal translation is reset to its rest value in the
-  pose: the game moves the character. The rotation delta is reported, not extracted.
+  pose: the game moves the character, by `extracted_motion()` (what the pose lost, in model space). The rotation delta
+  is reported, not extracted.
 - Later: state rules (transitions on conditions), root rotation extraction.
 
 ## 9. Goals (IK)

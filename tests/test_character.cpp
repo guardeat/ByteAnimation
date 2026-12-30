@@ -15,6 +15,7 @@
 namespace anim = bytee::anim;
 namespace math = bytee::math;
 using bytee::tests::joint;
+using bytee::tests::model_of;
 using math::Quat;
 using math::Vec3;
 
@@ -250,4 +251,26 @@ TEST_CASE("Root motion: the root's movement is reported and taken out of the pos
     blended.update(0.5f);
     CHECK(math::approx_equal(blended.root_motion().translation, Vec3{0, 0, 0.5f}, 1e-4f));
     CHECK(blended.pose().translations()[hips].z > 0.0f); // not extracted: the pose keeps it
+    CHECK(blended.extracted_motion() == Vec3{});
+}
+
+TEST_CASE("extracted_motion is what the pose lost, in model space") {
+    // Hips under a root that turns the rig a quarter to the left and halves it, moving up and forward.
+    anim::SkeletonBuilder joints;
+    joints
+        .add({.name = "root",
+              .rest = {.rotation = math::from_axis_angle(math::axis::y, math::k_half_pi), .scale = {0.5f, 0.5f, 0.5f}}})
+        .add({.name = "hips", .parent = "root", .rest = {.translation = {0, 1, 0}}});
+    const anim::Skeleton skeleton = *joints.build();
+    anim::ClipBuilder builder{skeleton, "leap"};
+    builder.translation("hips", {{0.0f, Vec3{0, 1, 0}}, {1.0f, Vec3{0, 3, 2}}});
+    const anim::Clip leap = *builder.build();
+    anim::Character character{skeleton, {.root_motion_joint = "hips"}};
+    CHECK(character.extracted_motion() == Vec3{});
+    REQUIRE(character.play(leap).has_value());
+    character.update(0.5f);
+    CHECK(math::approx_equal(character.extracted_motion(), Vec3{0.5f, 0, 0}, 1e-4f)); // the pose keeps the height
+    // Pose and motion together are the clip's movement.
+    const Vec3 hips = model_of(skeleton, character.pose())[joint(skeleton, "hips")].translation;
+    CHECK(math::approx_equal(hips + character.extracted_motion(), Vec3{0.5f, 1, 0}, 1e-4f));
 }

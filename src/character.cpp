@@ -182,6 +182,17 @@ void Character::extract_root_motion() noexcept {
     translation.z = rest.z;
 }
 
+math::Vec3 Character::extracted_motion() const noexcept {
+    if (!root_joint_ || !options_.extract_root_motion) {
+        return {};
+    }
+    math::Vec3 motion{root_motion_.translation.x, 0.0f, root_motion_.translation.z}; // as extract_root_motion() does
+    for (JointIndex joint = skeleton_->parent(*root_joint_); joint != k_no_parent; joint = skeleton_->parent(joint)) {
+        motion = math::transform_vector(pose_.local(joint), motion);
+    }
+    return motion;
+}
+
 // Events come from the clips above the weight threshold, or from the heaviest clip when none is (no double footsteps
 // in a 50/50 blend).
 void Character::collect_events() noexcept {
