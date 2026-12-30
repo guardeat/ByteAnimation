@@ -2,14 +2,17 @@
 
 #include <bytee/math/scalar.hpp>
 #include <bytee/math/transform.hpp>
+#include <bytee/render/mesh.hpp>
+#include <bytee/samples/upload.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <numbers>
 #include <optional>
-#include <string_view>
+#include <span>
 #include <utility>
+#include <vector>
 
 namespace bytee::samples {
 
@@ -18,46 +21,47 @@ namespace {
 constexpr int k_fox_count = 8;
 constexpr float k_fox_mass = 6.0f;     // kg
 constexpr float k_own_ball_age = 0.3f; // seconds a fresh ball cannot hit its thrower (it leaves from his chest)
-constexpr math::Vec4 k_thrower_color{0.35f, 0.45f, 0.30f, 1.0f};
-constexpr math::Vec4 k_fox_color{0.85f, 0.42f, 0.12f, 1.0f};
-constexpr math::Vec4 k_light_ball_color{0.9f, 0.15f, 0.1f, 1.0f};
-constexpr math::Vec4 k_heavy_ball_color{0.25f, 0.2f, 0.35f, 1.0f};
-constexpr math::Vec4 k_block_color{0.55f, 0.4f, 0.25f, 1.0f};
+constexpr math::Vec3 k_thrower_color{0.35f, 0.45f, 0.30f};
+constexpr math::Vec3 k_fox_color{0.85f, 0.42f, 0.12f};
+constexpr math::Vec3 k_light_ball_color{0.9f, 0.15f, 0.1f};
+constexpr math::Vec3 k_heavy_ball_color{0.25f, 0.2f, 0.35f};
+constexpr math::Vec3 k_block_color{0.55f, 0.4f, 0.25f};
 constexpr math::Vec4 k_arc_color{1.0f, 0.9f, 0.3f, 0.8f};
 
-anim::Result<MeshId> upload(ScenePass& scene, const MeshData& mesh, std::string_view what) {
-    core::Result<MeshId> id = scene.add_mesh(mesh);
-    if (!id) {
-        return anim::make_error(anim::ErrorCode::InvalidData, "cannot upload {}: {}", what, id.error().message());
+// The level never moves: one static group.
+anim::Result<render::StaticGroupId> add_blocks(render::Assets& assets, std::span<const Block> blocks) {
+    anim::Result<render::MeshId> cube = uploaded(assets.add_mesh(render::make_box({1.0f, 1.0f, 1.0f})), "a block");
+    anim::Result<render::MaterialId> wood =
+        uploaded(assets.add_material({.base_color = k_block_color}), "the blocks' material");
+    if (!cube || !wood) {
+        return std::unexpected{!cube ? std::move(cube).error() : std::move(wood).error()};
     }
-    return *id;
+    std::vector<render::Object> objects;
+    for (const Block& block : blocks) {
+        objects.push_back(
+            {.mesh = *cube,
+             .material = *wood,
+             .transform = {.translation = block.center, .rotation = block.rotation, .scale = block.half_extents}});
+    }
+    return uploaded(assets.add_static_group(objects), "the blocks");
 }
 
 } // namespace
 
-anim::Result<std::unique_ptr<Game>> Game::create(const std::filesystem::path& assets, ScenePass& scene) {
-    anim::Result<Species> thrower =
-        load_species(assets / "CesiumMan.glb", scene, {.height = 1.75f, .ragdoll = true, .albedo = k_thrower_color});
+anim::Result<std::unique_ptr<Game>> Game::create(const std::filesystem::path& assets, render::Assets& render_assets) {
+    anim::Result<Species> thrower = load_species(assets / "CesiumMan.glb", render_assets,
+                                                 {.height = 1.75f, .ragdoll = true, .color = k_thrower_color});
     anim::Result<Species> fox = load_species(
-        assets / "Fox.glb", scene, {.height = 0.6f, .mass = k_fox_mass, .ragdoll = true, .albedo = k_fox_color});
+        assets / "Fox.glb", render_assets, {.height = 0.6f, .mass = k_fox_mass, .ragdoll = true, .color = k_fox_color});
     if (!thrower || !fox) {
         return std::unexpected{!thrower ? std::move(thrower).error() : std::move(fox).error()};
     }
     auto playground = std::make_unique<Playground>();
-    anim::Result<MeshId> light_ball = upload(scene, make_sphere(Playground::k_light_radius), "a ball");
-    anim::Result<MeshId> heavy_ball = upload(scene, make_sphere(Playground::k_heavy_radius), "a ball");
-    if (!light_ball || !heavy_ball) {
-        return std::unexpected{!light_ball ? std::move(light_ball).error() : std::move(heavy_ball).error()};
+    anim::Result<Props> props = create_props(render_assets, playground->blocks());
+    if (!props) {
+        return std::unexpected{std::move(props).error()};
     }
-    Meshes meshes{.light_ball = *light_ball, .heavy_ball = *heavy_ball, .blocks = {}};
-    for (const Block& block : playground->blocks()) {
-        anim::Result<MeshId> mesh = upload(scene, make_box(block.half_extents), "a block");
-        if (!mesh) {
-            return std::unexpected{std::move(mesh).error()};
-        }
-        meshes.blocks.push_back(*mesh);
-    }
-    auto game = std::make_unique<Game>(std::move(playground), *std::move(thrower), *std::move(fox), std::move(meshes));
+    auto game = std::make_unique<Game>(std::move(playground), *std::move(thrower), *std::move(fox), *props);
     game->thrower_ = Thrower::create(game->thrower_species_, *game->playground_, {});
     for (int i = 0; i < k_fox_count && game->thrower_; ++i) {
         const float slot = static_cast<float>(i);
@@ -76,11 +80,36 @@ anim::Result<std::unique_ptr<Game>> Game::create(const std::filesystem::path& as
     return game;
 }
 
-Game::Game(std::unique_ptr<Playground> playground, Species thrower, Species fox, Meshes meshes)
+anim::Result<Game::Props> Game::create_props(render::Assets& assets, std::span<const Block> blocks) {
+    anim::Result<Backdrop> backdrop = Backdrop::create(assets);
+    if (!backdrop) {
+        return std::unexpected{std::move(backdrop).error()};
+    }
+    const auto add_ball_material = [&](math::Vec3 color) {
+        return uploaded(assets.add_material({.base_color = color, .base_color_texture = backdrop->checker()}),
+                        "a ball's material");
+    };
+    anim::Result<render::MeshId> ball = uploaded(assets.add_mesh(render::make_sphere(1.0f)), "a ball");
+    anim::Result<render::MaterialId> light = add_ball_material(k_light_ball_color);
+    anim::Result<render::MaterialId> heavy = add_ball_material(k_heavy_ball_color);
+    anim::Result<render::StaticGroupId> level = add_blocks(assets, blocks);
+    if (!ball) {
+        return std::unexpected{std::move(ball).error()};
+    }
+    if (!light || !heavy) {
+        return std::unexpected{!light ? std::move(light).error() : std::move(heavy).error()};
+    }
+    if (!level) {
+        return std::unexpected{std::move(level).error()};
+    }
+    return Props{.backdrop = *backdrop, .ball = *ball, .light_ball = *light, .heavy_ball = *heavy, .blocks = *level};
+}
+
+Game::Game(std::unique_ptr<Playground> playground, Species thrower, Species fox, const Props& props)
     : playground_(std::move(playground))
     , thrower_species_(std::move(thrower))
     , fox_species_(std::move(fox))
-    , meshes_(std::move(meshes)) {}
+    , props_(props) {}
 
 Game::~Game() = default;
 
@@ -140,33 +169,30 @@ void Game::react_to_impacts() {
     }
 }
 
-void Game::submit(ScenePass& scene, float aspect) {
-    scene.begin_frame(
-        {.view_projection = camera_.view_projection(aspect), .camera_position = camera_.eye, .cell_size = 1.0f});
-    scene.draw(thrower_species_.mesh, thrower_->body().skin(), k_thrower_color);
+render::Camera Game::show(render::Frame& frame) {
+    props_.backdrop.add_to(frame);
+    frame.add(props_.blocks);
+    frame.add({.mesh = thrower_species_.mesh, .material = thrower_species_.material}, thrower_->body().skin());
     for (const std::unique_ptr<Fox>& fox : foxes_) {
-        scene.draw(fox_species_.mesh, fox->body().skin(), k_fox_color);
+        frame.add({.mesh = fox_species_.mesh, .material = fox_species_.material}, fox->body().skin());
     }
     playground_->balls(balls_);
     for (const BallView& ball : balls_) {
         const bool heavy = ball.kind == BallKind::Heavy;
-        scene.draw(heavy ? meshes_.heavy_ball : meshes_.light_ball, {&ball.transform, 1},
-                   heavy ? k_heavy_ball_color : k_light_ball_color);
+        const float radius = heavy ? Playground::k_heavy_radius : Playground::k_light_radius;
+        math::Transform transform = ball.transform;
+        transform.scale = {radius, radius, radius};
+        frame.add(
+            {.mesh = props_.ball, .material = heavy ? props_.heavy_ball : props_.light_ball, .transform = transform});
     }
-    const std::span<const Block> blocks = playground_->blocks();
-    for (std::size_t i = 0; i < blocks.size(); ++i) {
-        const math::Mat4 transform = math::to_mat4({.translation = blocks[i].center, .rotation = blocks[i].rotation});
-        scene.draw(meshes_.blocks[i], {&transform, 1}, k_block_color);
-    }
-    lines_.clear();
     if (thrower_->charge() > 0.0f) {
-        add_throw_arc();
+        add_throw_arc(frame);
     }
-    scene.draw_lines(lines_);
+    return camera_.camera();
 }
 
 // Where a ball thrown now would fly (no air drag, like the simulation), until it reaches the ground.
-void Game::add_throw_arc() {
+void Game::add_throw_arc(render::Frame& frame) const {
     constexpr float k_step = 0.04f; // seconds
     constexpr math::Vec3 k_gravity{0.0f, -9.81f, 0.0f};
     const BallThrow aimed = thrower_->aimed_throw(BallKind::Light);
@@ -175,8 +201,7 @@ void Game::add_throw_arc() {
     for (int i = 0; i < 60 && position.y > 0.0f; ++i) {
         const math::Vec3 next = position + velocity * k_step;
         velocity += k_gravity * k_step;
-        lines_.push_back({.position = position, .color = k_arc_color});
-        lines_.push_back({.position = next, .color = k_arc_color});
+        frame.add_line(position, next, k_arc_color);
         position = next;
     }
 }

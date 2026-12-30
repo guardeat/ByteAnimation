@@ -7,7 +7,7 @@
 #include <bytee/anim/skeleton.hpp>
 #include <bytee/math/mat.hpp>
 #include <bytee/math/vec.hpp>
-#include <bytee/samples/scene_pass.hpp>
+#include <bytee/render/frame.hpp>
 
 #include <span>
 #include <vector>
@@ -24,9 +24,9 @@ struct SkeletonLinesDesc {
 };
 
 // Appends a bone from each joint to its parent.
-void add_skeleton_lines(const SkeletonLinesDesc& desc, std::vector<LineVertex>& lines);
+void add_skeleton_lines(const SkeletonLinesDesc& desc, std::vector<render::LineVertex>& lines);
 
 // Appends a small cross (arms of length `arm` along the axes) at `center` in model space.
-void add_target_lines(math::Vec3 center, float arm, const math::Mat4& placed, std::vector<LineVertex>& lines);
+void add_target_lines(math::Vec3 center, float arm, const math::Mat4& placed, std::vector<render::LineVertex>& lines);
 
 } // namespace bytee::samples

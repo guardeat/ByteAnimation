@@ -14,8 +14,10 @@
 #include <bytee/anim/physical_character.hpp>
 #include <bytee/anim/pose.hpp>
 #include <bytee/math/mat.hpp>
+#include <bytee/render/camera.hpp>
+#include <bytee/render/frame.hpp>
+#include <bytee/samples/backdrop.hpp>
 #include <bytee/samples/character_model.hpp>
-#include <bytee/samples/scene_pass.hpp>
 
 #include <cstddef>
 #include <optional>
@@ -51,7 +53,7 @@ private:
     std::vector<math::Mat4> model_matrices_; // per skeleton joint
     std::vector<math::Mat4> joint_matrices_; // per skin joint
     math::Mat4 placed_;                      // model space -> the scene (where the reactions put the character)
-    std::vector<LineVertex> lines_;
+    std::vector<render::LineVertex> lines_;
     EventLog event_log_;
     float clock_ = 0.0f; // seconds shown, for the event log and the look-at target
     double evaluate_microseconds_ = 0.0;
@@ -111,7 +113,7 @@ public:
 
     // Drawing data from the last update.
     [[nodiscard]] std::span<const math::Mat4> joint_matrices() const noexcept { return joint_matrices_; }
-    [[nodiscard]] std::span<const LineVertex> lines() const noexcept { return lines_; }
+    [[nodiscard]] std::span<const render::LineVertex> lines() const noexcept { return lines_; }
     [[nodiscard]] std::span<const std::string> event_log() const noexcept { return event_log_.lines(); }
     [[nodiscard]] double evaluate_microseconds() const noexcept { return evaluate_microseconds_; }
     [[nodiscard]] float size() const noexcept { return size_; }
@@ -123,8 +125,14 @@ private:
     void update_lines();
 };
 
-// Submits `player` (drawn with `mesh`, its model's) seen from `camera` to `pass`, for a target of the given aspect
-// ratio.
-void show_player(ScenePass& pass, MeshId mesh, const Player& player, const OrbitCamera& camera, float aspect);
+// How a player's model is drawn.
+struct PlayerLook {
+    render::MeshId mesh; // its model's
+    render::MaterialId material;
+};
+
+// Adds `player` and what is around it to `frame`, and returns the camera that sees it from `orbit`.
+[[nodiscard]] render::Camera show_player(render::Frame& frame, const Backdrop& backdrop, const PlayerLook& look,
+                                         const Player& player, const OrbitCamera& orbit);
 
 } // namespace bytee::samples

@@ -27,9 +27,9 @@ and standalone: the core depends only on ByteMath. **Performance is a primary go
    `bytee::physics`) ← tools / samples / user code, which link one BytePhysics implementation (`bytee::physics_jolt`,
    or `bytee::physics_scripted` for logic tests). Lower layers never include higher ones. The core has **no dependency
    besides ByteMath and the standard library**; nothing in ByteAnimation knows Jolt.
-2. Third-party code (cgltf, ByteGPU, BytePlatform, doctest) is linked `PRIVATE` to the module that needs it and never
-   appears in core headers. **ByteGPU and BytePlatform are used only by samples and visual tests**;
-   neither depends on ByteAnimation.
+2. Third-party code (cgltf, ByteGPU, ByteRender, BytePlatform, doctest) is linked `PRIVATE` to the module that needs it and never
+   appears in core headers. **ByteGPU, ByteRender and BytePlatform are used only by samples and visual tests**;
+   none of them depends on ByteAnimation.
 3. **No static classes, no singletons, no global mutable state.** Every object is an instance.
 4. **Shared data is immutable; per-character state is small.** Skeletons, clips and compiled pose programs are built
    once, never change, and are shared (by reference) across characters and threads. Each character owns only its
@@ -136,6 +136,6 @@ Plain-data structs list their fields first, then any functions.
 
 ## Platforms & toolchain
 - C++23 with `std::expected`: Apple Clang 16+, Clang 17+ (libc++ or libstdc++ 12+), GCC 13+, MSVC 2022 (17.6+).
-- Minimum CMake 3.25. ByteMath, BytePhysics and ByteGPU from the sibling directories when they exist
+- Minimum CMake 3.25. ByteMath, BytePhysics, ByteGPU, ByteRender and BytePlatform from the sibling directories when they exist
   (`BYTEE_ANIM_<LIBRARY>_DIR`), else fetched. Fetched dependencies come via `FetchContent`, pinned by version or commit
   and SHA-256.

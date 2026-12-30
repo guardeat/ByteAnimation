@@ -1,6 +1,8 @@
 #include "game.hpp"
 
+#include <bytee/render/mesh.hpp>
 #include <bytee/samples/ground.hpp>
+#include <bytee/samples/upload.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -20,35 +22,43 @@ constexpr float k_startle_radius = 8.0f; // meters around a shot's end
 constexpr float k_remove_after = 6.0f;   // seconds a dead fox lies before it goes
 constexpr float k_tracer_life = 0.12f;   // seconds
 constexpr float k_fox_mass = 6.0f;       // kg
-constexpr math::Vec4 k_tracer_color{1.0f, 0.85f, 0.3f, 1.0f};
-constexpr math::Vec4 k_gun_color{0.12f, 0.12f, 0.14f, 1.0f};
+constexpr math::Vec3 k_tracer_color{1.0f, 0.85f, 0.3f};
 
 } // namespace
 
-anim::Result<std::unique_ptr<Game>> Game::create(const std::filesystem::path& assets, ScenePass& scene) {
+anim::Result<std::unique_ptr<Game>> Game::create(const std::filesystem::path& assets, render::Assets& render_assets) {
     anim::Result<Species> hunter =
-        load_species(assets / "CesiumMan.glb", scene, {.height = 1.75f, .albedo = {0.35f, 0.45f, 0.30f, 1.0f}});
+        load_species(assets / "CesiumMan.glb", render_assets, {.height = 1.75f, .color = {0.35f, 0.45f, 0.30f}});
     anim::Result<Species> fox =
-        load_species(assets / "Fox.glb", scene,
-                     {.height = 0.6f, .mass = k_fox_mass, .ragdoll = true, .albedo = {0.85f, 0.42f, 0.12f, 1.0f}});
+        load_species(assets / "Fox.glb", render_assets,
+                     {.height = 0.6f, .mass = k_fox_mass, .ragdoll = true, .color = {0.85f, 0.42f, 0.12f}});
     if (!hunter || !fox) {
         return std::unexpected{!hunter ? std::move(hunter).error() : std::move(fox).error()};
     }
-    core::Result<MeshId> gun = scene.add_mesh(make_box({0.03f, 0.045f, 0.34f}));
-    if (!gun) {
-        return anim::make_error(anim::ErrorCode::InvalidData, "cannot upload the gun: {}", gun.error().message());
+    anim::Result<Backdrop> backdrop = Backdrop::create(render_assets);
+    if (!backdrop) {
+        return std::unexpected{std::move(backdrop).error()};
     }
-    auto game = std::make_unique<Game>(*std::move(hunter), *std::move(fox), *gun);
+    anim::Result<render::MeshId> gun =
+        uploaded(render_assets.add_mesh(render::make_box({0.03f, 0.045f, 0.34f})), "the gun");
+    anim::Result<render::MaterialId> steel = uploaded(
+        render_assets.add_material({.base_color = {0.12f, 0.12f, 0.14f}, .roughness = 0.4f}), "the gun's material");
+    if (!gun || !steel) {
+        return std::unexpected{!gun ? std::move(gun).error() : std::move(steel).error()};
+    }
+    auto game =
+        std::make_unique<Game>(*std::move(hunter), *std::move(fox), *backdrop, Gun{.mesh = *gun, .material = *steel});
     if (const physics::Result<physics::BodyId> ground = add_ground(game->world_); !ground) {
         return anim::make_error(anim::ErrorCode::CapacityExceeded, "no ground: {}", ground.error().message);
     }
     return game;
 }
 
-Game::Game(Species hunter, Species fox, MeshId gun)
+Game::Game(Species hunter, Species fox, const Backdrop& backdrop, const Gun& gun)
     : hunter_species_(std::move(hunter))
     , fox_species_(std::move(fox))
-    , gun_mesh_(gun)
+    , backdrop_(backdrop)
+    , gun_(gun)
     , hunter_(hunter_species_) {
     spawn_foxes();
     camera_.update({}, hunter_.position());
@@ -159,21 +169,17 @@ GameInput Game::autopilot() const noexcept {
     return {.move = {.move = {0.0f, on_target ? 0.0f : 0.4f}}, .turn = turn, .fire = on_target};
 }
 
-void Game::submit(ScenePass& scene, float aspect) {
-    scene.begin_frame({.view_projection = camera_.view_projection(aspect), .camera_position = camera_.eye});
-    scene.draw(hunter_species_.mesh, hunter_.skin(), hunter_species_.albedo);
-    const math::Mat4 gun = hunter_.gun();
-    scene.draw(gun_mesh_, {&gun, 1}, k_gun_color);
+render::Camera Game::show(render::Frame& frame) const {
+    backdrop_.add_to(frame);
+    frame.add({.mesh = hunter_species_.mesh, .material = hunter_species_.material}, hunter_.skin());
+    frame.add({.mesh = gun_.mesh, .material = gun_.material, .transform = hunter_.gun()});
     for (const std::unique_ptr<Fox>& fox : foxes_) {
-        scene.draw(fox_species_.mesh, fox->skin(), fox_species_.albedo);
+        frame.add({.mesh = fox_species_.mesh, .material = fox_species_.material}, fox->skin());
     }
-    lines_.clear();
     for (const Tracer& tracer : tracers_) {
-        const math::Vec4 color{k_tracer_color.x, k_tracer_color.y, k_tracer_color.z, 1.0f - tracer.age / k_tracer_life};
-        lines_.push_back({tracer.from, color});
-        lines_.push_back({tracer.to, color});
+        frame.add_line(tracer.from, tracer.to, math::extend(k_tracer_color, 1.0f - tracer.age / k_tracer_life));
     }
-    scene.draw_lines(lines_);
+    return camera_.camera();
 }
 
 } // namespace bytee::samples

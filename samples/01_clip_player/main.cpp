@@ -11,12 +11,13 @@
 #include "orbit_camera.hpp"
 #include "player.hpp"
 #include "player_ui.hpp"
-#include "screenshot.hpp"
 
 #include <bytee/core/log.hpp>
 #include <bytee/samples/app.hpp>
 #include <bytee/samples/character_model.hpp>
-#include <bytee/samples/scene_pass.hpp>
+#include <bytee/samples/gpu.hpp>
+#include <bytee/samples/offscreen.hpp>
+#include <bytee/samples/upload.hpp>
 
 #include <cstdint>
 #include <expected>
@@ -26,6 +27,7 @@
 
 namespace anim = bytee::anim;
 namespace core = bytee::core;
+namespace render = bytee::render;
 namespace samples = bytee::samples;
 
 namespace {
@@ -52,44 +54,91 @@ std::optional<std::size_t> automate(samples::Player& player, samples::OrbitCamer
     return std::nullopt;
 }
 
-core::Result<samples::MeshId> upload(samples::ScenePass& scene, const samples::Player& player) {
-    core::Result<samples::MeshId> mesh = scene.add_mesh(player.model().vertices, player.model().indices);
-    if (!mesh) {
-        return core::make_error(mesh.error().code(), "cannot upload '{}': {}", player.model().name,
-                                mesh.error().message());
+anim::Result<samples::PlayerLook> upload(render::Assets& assets, const samples::Player& player) {
+    anim::Result<render::MeshId> mesh = samples::uploaded(assets.add_mesh(player.model().mesh), player.model().name);
+    anim::Result<render::MaterialId> clay =
+        samples::uploaded(assets.add_material({.base_color = {0.80f, 0.62f, 0.48f}}), "the clay material");
+    if (!mesh || !clay) {
+        return std::unexpected{!mesh ? std::move(mesh).error() : std::move(clay).error()};
     }
-    return mesh;
+    return samples::PlayerLook{.mesh = *mesh, .material = *clay};
 }
 
-// What the window shows: the player, its mesh and the camera. Switching models replaces all three. The player refers
-// to itself (it cannot move), so a switch rebuilds it in place.
+// What is shown: the player, how it looks and from where. Switching models replaces all three. The player refers to
+// itself (it cannot move), so a switch rebuilds it in place.
 struct Viewer {
     std::optional<samples::Player> player;
-    samples::MeshId mesh;
+    samples::PlayerLook look;
     samples::OrbitCamera camera;
     std::size_t model = 0; // index into Options::models
 };
 
+anim::Result<void> show_current_player(Viewer& viewer, render::Assets& assets) {
+    anim::Result<samples::PlayerLook> look = upload(assets, *viewer.player);
+    if (!look) {
+        return std::unexpected{std::move(look).error()};
+    }
+    viewer.look = *look;
+    viewer.camera.frame(viewer.player->center(), viewer.player->size());
+    return {};
+}
+
 // Loads another model in place of the current one. A model that does not load is logged and skipped.
-core::Result<void> switch_model(Viewer& viewer, samples::App& app, const samples::ModelChoice& entry, std::size_t index,
-                                core::Logger& logger) {
+core::Result<void> switch_model(Viewer& viewer, render::Assets& assets, const samples::ModelChoice& entry,
+                                std::size_t index, core::Logger& logger) {
     anim::Result<samples::CharacterModel> next = samples::load_character_model(entry.path);
     if (!next) {
         logger.error("{}", next.error().message);
         return {};
     }
-    BYTEE_TRY(app.device().wait_idle()); // the GPU may still read the old model's buffers
     viewer.player.emplace(*std::move(next));
-    app.scene().clear_meshes();
-    core::Result<samples::MeshId> mesh = upload(app.scene(), *viewer.player);
-    if (!mesh) {
-        return std::move(mesh).error();
+    assets.remove(viewer.look.mesh);
+    assets.remove(viewer.look.material);
+    if (anim::Result<void> shown = show_current_player(viewer, assets); !shown) {
+        return core::make_error(core::ErrorCode::Unknown, "{}", shown.error().message);
     }
-    viewer.mesh = *mesh;
     viewer.model = index;
-    viewer.camera.frame(viewer.player->center(), viewer.player->size());
     logger.info("showing '{}'", viewer.player->model().name);
     return {};
+}
+
+// The player as the options want it, without a window; one frame is rendered to `path`.
+int screenshot(Viewer& viewer, const samples::Options& options, const std::string& path, core::Logger& logger) {
+    samples::Player& player = *viewer.player;
+    if (options.look_at || options.time) {
+        player.set_time(options.time.value_or(0.0f));
+        player.update(0.0f);
+    }
+    if (options.ragdoll) { // simulate in 60 Hz frames with the clip paused
+        player.controls().playing = false;
+        player.start_physics();
+        player.knock_down();
+        for (float t = 0.0f; t < *options.ragdoll; t += 1.0f / 60.0f) {
+            player.update(1.0f / 60.0f);
+        }
+    }
+    std::optional<samples::Gpu> gpu = samples::create_gpu(logger);
+    if (!gpu) {
+        return 1;
+    }
+    std::optional<render::Renderer> renderer = samples::create_offscreen_renderer(gpu->device, logger);
+    if (!renderer) {
+        return 1;
+    }
+    const anim::Result<samples::Backdrop> backdrop = samples::Backdrop::create(renderer->assets());
+    const anim::Result<void> shown = show_current_player(viewer, renderer->assets());
+    if (!backdrop || !shown) {
+        logger.error("{}", (!backdrop ? backdrop.error() : shown.error()).message);
+        return 1;
+    }
+    render::Frame frame;
+    const render::Camera camera = samples::show_player(frame, *backdrop, viewer.look, player, viewer.camera);
+    if (core::Result<void> written = samples::render_to_ppm(gpu->device, *renderer, frame, camera, path); !written) {
+        logger.error("screenshot failed: {}", written.error().message());
+        return 1;
+    }
+    logger.info("rendered '{}' at {:.3f} s -> {}", player.model().name, static_cast<double>(player.time()), path);
+    return 0;
 }
 
 } // namespace
@@ -114,38 +163,25 @@ int main(int argc, char** argv) {
     player->controls().look_at = options->look_at;
     player->controls().stiffness_scale = options->stiffness.value_or(1.0f);
     if (options->screenshot) {
-        if (options->look_at || options->time) {
-            player->set_time(options->time.value_or(0.0f));
-            player->update(0.0f);
-        }
-        if (options->ragdoll) { // simulate in 60 Hz frames with the clip paused
-            player->controls().playing = false;
-            player->start_physics();
-            player->knock_down();
-            for (float t = 0.0f; t < *options->ragdoll; t += 1.0f / 60.0f) {
-                player->update(1.0f / 60.0f);
-            }
-        }
-        return samples::render_screenshot(*player, *options->screenshot, logger);
+        return screenshot(viewer, *options, *options->screenshot, logger);
     }
 
     std::unique_ptr<samples::App> app = samples::App::create({.title = "ByteAnimation — 01_clip_player"}, logger);
     if (!app) {
         return 1;
     }
-    core::Result<samples::MeshId> mesh = upload(app->scene(), *player);
-    if (!mesh) {
-        logger.error("{}", mesh.error().message());
+    const anim::Result<samples::Backdrop> backdrop = samples::Backdrop::create(app->assets());
+    const anim::Result<void> shown = show_current_player(viewer, app->assets());
+    if (!backdrop || !shown) {
+        logger.error("{}", (!backdrop ? backdrop.error() : shown.error()).message);
         return 1;
     }
-    viewer.mesh = *mesh;
-    viewer.camera.frame(player->center(), player->size());
     std::optional<std::size_t> switch_to; // picked in the panel or by automation, applied at the next update
 
     const int exit_code = app->run(
         {.update = [&](float seconds) -> core::Result<void> {
              if (switch_to) {
-                 BYTEE_TRY(switch_model(viewer, *app, options->models[*switch_to], *switch_to, logger));
+                 BYTEE_TRY(switch_model(viewer, app->assets(), options->models[*switch_to], *switch_to, logger));
                  switch_to.reset();
              }
              samples::control(viewer.camera, app->input(), seconds, player->size());
@@ -163,8 +199,10 @@ int main(int argc, char** argv) {
                      switch_to = picked;
                  }
              },
-         .submit = [&](samples::ScenePass& scene,
-                       float aspect) { samples::show_player(scene, viewer.mesh, *player, viewer.camera, aspect); }},
+         .show =
+             [&](render::Frame& frame) {
+                 return samples::show_player(frame, *backdrop, viewer.look, *player, viewer.camera);
+             }},
         options->max_frames);
     if (exit_code != 0) {
         return exit_code;

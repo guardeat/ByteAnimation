@@ -1,6 +1,7 @@
 #include <bytee/anim/pose.hpp>
 #include <bytee/samples/model_info.hpp>
 #include <bytee/samples/species.hpp>
+#include <bytee/samples/upload.hpp>
 
 #include <cmath>
 #include <utility>
@@ -25,7 +26,8 @@ math::Transform Species::placement(math::Vec3 position, float heading) const noe
             .scale = math::Vec3{scale, scale, scale}};
 }
 
-anim::Result<Species> load_species(const std::filesystem::path& path, ScenePass& scene, const SpeciesOptions& options) {
+anim::Result<Species> load_species(const std::filesystem::path& path, render::Assets& assets,
+                                   const SpeciesOptions& options) {
     anim::Result<CharacterModel> model = load_character_model(path);
     if (!model) {
         return std::unexpected{std::move(model).error()};
@@ -33,13 +35,14 @@ anim::Result<Species> load_species(const std::filesystem::path& path, ScenePass&
     if (model->asset.clips.empty()) {
         return anim::make_error(anim::ErrorCode::InvalidData, "'{}' has no clips", path.string());
     }
-    core::Result<MeshId> mesh = scene.add_mesh(model->vertices, model->indices);
-    if (!mesh) {
-        return anim::make_error(anim::ErrorCode::InvalidData, "cannot upload '{}': {}", path.string(),
-                                mesh.error().message());
+    anim::Result<render::MeshId> mesh = uploaded(assets.add_mesh(model->mesh), path.string());
+    anim::Result<render::MaterialId> material =
+        uploaded(assets.add_material({.base_color = options.color}), path.string());
+    if (!mesh || !material) {
+        return std::unexpected{!mesh ? std::move(mesh).error() : std::move(material).error()};
     }
 
-    Species species{.model = *std::move(model), .mesh = *mesh, .albedo = options.albedo};
+    Species species{.model = *std::move(model), .mesh = *mesh, .material = *material};
     const anim::Skeleton& skeleton = species.skeleton();
     std::vector<math::Transform> rest(skeleton.joint_count());
     anim::to_model(skeleton, anim::Pose{skeleton}, rest);

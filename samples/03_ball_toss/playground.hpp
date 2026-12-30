@@ -3,8 +3,8 @@
 // The game's physics world (BytePhysics, on Jolt): the game owns it, with its own collision layers (scenery, balls,
 // characters), and steps it at 60 Hz. Characters' bodies live in it; balls are plain bodies, and when one strikes a
 // character's body the contact event becomes an impact for the game to turn into a hit.
-#include <bytee/math/mat.hpp>
 #include <bytee/math/quat.hpp>
+#include <bytee/math/transform.hpp>
 #include <bytee/math/vec.hpp>
 #include <bytee/physics/world.hpp>
 
@@ -27,7 +27,7 @@ struct BallImpact {
 };
 
 struct BallView {
-    math::Mat4 transform; // world
+    math::Transform transform; // world
     BallKind kind = BallKind::Light;
 };
 

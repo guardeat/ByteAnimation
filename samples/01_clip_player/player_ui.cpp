@@ -26,7 +26,7 @@ std::optional<std::size_t> model_section(const Player& player, std::span<const M
     }
     const CharacterModel& model = player.model();
     ImGui::Text("%zu joints, %zu skinned, %zu vertices, %zu clips", model.asset.skeleton.joint_count(),
-                model.asset.skins[0].joints.size(), model.vertices.size(), model.asset.clips.size());
+                model.asset.skins[0].joints.size(), model.mesh.vertices.size(), model.asset.clips.size());
     return switch_to;
 }
 

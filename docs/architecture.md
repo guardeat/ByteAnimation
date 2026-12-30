@@ -23,7 +23,7 @@ bytee::anim_physics    physical characters on BytePhysics' API (bytee::physics):
                        (a program links one BytePhysics implementation: bytee::physics_jolt or bytee::physics_scripted)
 bytee::anim_importer   glTF → skeleton, skins, clips (cgltf, private)                     (step 4)
                        (both depend on the core only; neither on the other)
-samples/               ByteGPU samples (01_clip_player, 02_fox_hunt, 03_ball_toss; shared samples/common)
+samples/               samples drawn with ByteRender (01_clip_player, 02_fox_hunt, 03_ball_toss; shared samples/common)
 ```
 ```
 include/bytee/anim/          public API (one concept per header)
@@ -417,8 +417,7 @@ A translation layer between animation and physics:
 - CMake static library `bytee::anim` (C++23), linking `bytee::math` publicly. ByteMath comes from
   `BYTEE_ANIM_BYTEMATH_DIR` unless a `bytee::math` target already exists.
 - The ByteEngine libraries (`BYTEE_ANIM_BYTEMATH_DIR`, `BYTEE_ANIM_BYTEPHYSICS_DIR`, `BYTEE_ANIM_BYTEGPU_DIR`,
-  `BYTEE_ANIM_BYTEPLATFORM_DIR`) come
-  from the sibling directory when there is one, so they are developed together; an empty option fetches the commit pinned
+  `BYTEE_ANIM_BYTERENDER_DIR`, `BYTEE_ANIM_BYTEPLATFORM_DIR`) come from the sibling directory when there is one, so they are developed together; an empty option fetches the commit pinned
   (with its SHA-256) in `cmake/bytee_anim_dependencies.cmake` / `samples/CMakeLists.txt`. Move a pin when ByteAnimation
   needs something newer.
 - No absolute path is compiled into the programs: samples find their models relative to the executable
@@ -490,8 +489,9 @@ A translation layer between animation and physics:
   `cmake --build --preset release && build/release/bin/bytee_anim_benchmarks`; `--quick` (100 characters, 8 physical
   ones, one run) is registered in ctest as `bytee_anim_benchmarks.quick` (label `benchmark`; exclude with
   `ctest -LE benchmark`), judged by exit code. Output is the result lines only.
-- Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds where glslangValidator is found) builds the samples with ByteGPU from
-  `BYTEE_ANIM_BYTEGPU_DIR` (added with `add_subdirectory`; needs Vulkan).
+- Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds where glslangValidator is found) builds the
+  samples. Everything seen is drawn by ByteRender (`bytee::render`, from `BYTEE_ANIM_BYTERENDER_DIR`) on ByteGPU (from
+  `BYTEE_ANIM_BYTEGPU_DIR`; needs Vulkan), both added with `add_subdirectory`.
   Windows, input and the frame clock are BytePlatform's (`bytee::platform_glfw`, from `BYTEE_ANIM_BYTEPLATFORM_DIR`).
   The pass that draws Dear ImGui is ByteGPU's own sample helper (`samples/common`), what feeds it input is
   BytePlatform's (`samples/imgui`); both are compiled from those trees. Neither library is modified, and neither
@@ -499,14 +499,14 @@ A translation layer between animation and physics:
 
 ## 14. Samples
 - `samples/common` (`bytee_anim_sample_common`, headers under `<bytee/samples/...>` so they never clash with
-  ByteGPU's own `samples/common` headers): `App` (platform, window, GPU, swapchain, ImGui, the scene and HUD passes,
-  the render graph and the frame loop; a sample supplies `update` / `build_ui` / `submit` callbacks and reads
+  ByteGPU's own `samples/common` headers): `App` (platform, window, GPU, swapchain, ImGui, ByteRender, the HUD pass,
+  the render graph and the frame loop; a sample supplies `update` / `build_ui` / `show` callbacks and reads
   `input()`, which is without what the UI took), `CommandLine` (declared
   options, flags and positional arguments; unknown options are errors; the common `--frames`, `--screenshot`,
   `--time`), GPU setup, character models (glTF meshes via cgltf), model facts (`joint_containing`,
-  `estimate_facing`), skin matrices, `ScenePass` (ground, any number of skinned meshes — rigid props are one-joint
-  skins — and lines; draw data copied per frame into buffers sized once), offscreen PPM screenshots. Shaders in
-  `samples/common/shaders`. Cameras stay in their samples (each has one: orbit, follow).
+  `estimate_facing`), skin matrices, `Backdrop` (ground, sun and sky), offscreen PPM screenshots. A sample's
+  `show` fills a `render::Frame` and returns the camera: characters are objects with joint matrices, props plain objects,
+  tracers and skeletons lines. Cameras stay in their samples (each has one: orbit, follow).
 - `02_fox_hunt [--frames N] | --screenshot out.ppm [--time s]`: a small third-person game. The hunter (CesiumMan)
   walks with WASD, aims with the mouse and holds a gun out along the aim (two-bone IK); foxes survey, wander and flee
   (their clips, inertialized switches); a shot fox drops as a ragdoll (a `PhysicalCharacter` in the game's BytePhysics world, stepped at 60 Hz by a

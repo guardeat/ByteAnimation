@@ -19,7 +19,6 @@
 #include <bytee/samples/gpu.hpp>
 #include <bytee/samples/offscreen.hpp>
 #include <bytee/samples/player_input.hpp>
-#include <bytee/samples/scene_pass.hpp>
 
 #include <expected>
 #include <memory>
@@ -27,6 +26,7 @@
 #include <string>
 
 namespace core = bytee::core;
+namespace render = bytee::render;
 namespace samples = bytee::samples;
 
 namespace {
@@ -46,13 +46,12 @@ int screenshot(const std::string& path, float seconds, core::Logger& logger) {
     if (!gpu) {
         return 1;
     }
-    core::Result<samples::ScenePass> scene = samples::create_scene_pass(gpu->device, samples::k_screenshot_format, 1);
-    if (!scene) {
-        logger.error("cannot create the pass: {}", scene.error().message());
+    std::optional<render::Renderer> renderer = samples::create_offscreen_renderer(gpu->device, logger);
+    if (!renderer) {
         return 1;
     }
     bytee::anim::Result<std::unique_ptr<samples::Game>> game =
-        samples::Game::create(samples::beside_executable(BYTEE_ANIM_SAMPLE_ASSETS), *scene);
+        samples::Game::create(samples::beside_executable(BYTEE_ANIM_SAMPLE_ASSETS), renderer->assets());
     if (!game) {
         logger.error("{}", game.error().message);
         return 1;
@@ -61,9 +60,9 @@ int screenshot(const std::string& path, float seconds, core::Logger& logger) {
     for (int frame = 0; frame < frames; ++frame) {
         (*game)->update((*game)->autopilot(k_frame), k_frame);
     }
-    (*game)->submit(*scene, static_cast<float>(samples::k_screenshot_extent.width) /
-                                static_cast<float>(samples::k_screenshot_extent.height));
-    if (core::Result<void> written = samples::render_to_ppm(gpu->device, *scene, path); !written) {
+    render::Frame view;
+    const render::Camera camera = (*game)->show(view);
+    if (core::Result<void> written = samples::render_to_ppm(gpu->device, *renderer, view, camera, path); !written) {
         logger.error("screenshot failed: {}", written.error().message());
         return 1;
     }
@@ -93,7 +92,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     bytee::anim::Result<std::unique_ptr<samples::Game>> game =
-        samples::Game::create(samples::beside_executable(BYTEE_ANIM_SAMPLE_ASSETS), app->scene());
+        samples::Game::create(samples::beside_executable(BYTEE_ANIM_SAMPLE_ASSETS), app->assets());
     if (!game) {
         logger.error("{}", game.error().message);
         return 1;
@@ -112,7 +111,7 @@ int main(int argc, char** argv) {
                  samples::build_hud((*game)->stats(), (*game)->options(), (*game)->charge(),
                                     app->window().is_cursor_captured());
              },
-         .submit = [&](samples::ScenePass& scene, float aspect) { (*game)->submit(scene, aspect); }},
+         .show = [&](render::Frame& frame) { return (*game)->show(frame); }},
         options->max_frames);
     if (exit_code != 0) {
         return exit_code;

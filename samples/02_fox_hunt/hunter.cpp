@@ -86,9 +86,9 @@ math::Vec3 Hunter::hand() const noexcept {
     return position_ + math::Vec3{0.0f, 1.2f, 0.0f}; // no arm to hold it: at chest height
 }
 
-math::Mat4 Hunter::gun() const noexcept {
+math::Transform Hunter::gun() const noexcept {
     const math::Quat along = math::from_to(math::axis::z, aim_);
-    return math::to_mat4({.translation = hand() + aim_ * (k_gun_half_length - 0.04f), .rotation = along});
+    return {.translation = hand() + aim_ * (k_gun_half_length - 0.04f), .rotation = along};
 }
 
 math::Vec3 Hunter::muzzle() const noexcept {

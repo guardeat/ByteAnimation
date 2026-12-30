@@ -2,7 +2,6 @@
 
 #include "skeleton_lines.hpp"
 
-#include <bytee/math/projection.hpp>
 #include <bytee/samples/model_info.hpp>
 #include <bytee/samples/skinning.hpp>
 
@@ -12,12 +11,6 @@
 #include <utility>
 
 namespace bytee::samples {
-
-namespace {
-
-constexpr math::Vec4 k_clay{0.80f, 0.62f, 0.48f, 1.0f}; // the mesh (linear)
-
-} // namespace
 
 Player::Player(CharacterModel model)
     : model_(std::move(model))
@@ -124,18 +117,19 @@ void Player::update_lines() {
     }
 }
 
-void show_player(ScenePass& pass, MeshId mesh, const Player& player, const OrbitCamera& camera, float aspect) {
-    const float cell = std::exp2(std::round(std::log2(player.size() / 4.0f))); // a power of two, about a quarter
-    pass.begin_frame(
-        {.view_projection = math::perspective_reverse_z(0.8f, aspect, player.size() * 0.01f) * camera.view(),
-         .camera_position = camera.position(),
-         .cell_size = cell});
+render::Camera show_player(render::Frame& frame, const Backdrop& backdrop, const PlayerLook& look, const Player& player,
+                           const OrbitCamera& orbit) {
+    backdrop.add_to(frame, std::exp2(std::round(std::log2(player.size() / 4.0f)))); // a power of two, about a quarter
     if (player.controls().show_mesh) {
-        pass.draw(mesh, player.joint_matrices(), k_clay);
+        frame.add({.mesh = look.mesh, .material = look.material}, player.joint_matrices());
     }
     if (player.controls().show_skeleton) {
-        pass.draw_lines(player.lines());
+        frame.add_lines(player.lines());
     }
+    render::Camera camera = render::camera_looking_at(orbit.position(), orbit.target);
+    camera.vertical_fov = 0.8f;
+    camera.z_near = player.size() * 0.01f;
+    return camera;
 }
 
 } // namespace bytee::samples

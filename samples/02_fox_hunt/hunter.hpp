@@ -5,6 +5,7 @@
 
 #include <bytee/anim/character.hpp>
 #include <bytee/math/mat.hpp>
+#include <bytee/math/transform.hpp>
 #include <bytee/samples/species.hpp>
 
 #include <optional>
@@ -47,7 +48,7 @@ public:
     [[nodiscard]] math::Vec3 position() const noexcept { return position_; }
     [[nodiscard]] std::span<const math::Mat4> skin() const noexcept { return joints_; }
     // The gun's transform (a box along +Z around its center), and where bullets leave it.
-    [[nodiscard]] math::Mat4 gun() const noexcept;
+    [[nodiscard]] math::Transform gun() const noexcept;
     [[nodiscard]] math::Vec3 muzzle() const noexcept;
 
 private:

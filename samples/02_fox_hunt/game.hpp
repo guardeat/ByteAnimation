@@ -8,8 +8,10 @@
 
 #include <bytee/physics/fixed_stepper.hpp>
 #include <bytee/physics/world.hpp>
+#include <bytee/render/assets.hpp>
+#include <bytee/render/frame.hpp>
+#include <bytee/samples/backdrop.hpp>
 #include <bytee/samples/follow_camera.hpp>
-#include <bytee/samples/scene_pass.hpp>
 #include <bytee/samples/species.hpp>
 
 #include <cstddef>
@@ -46,6 +48,10 @@ struct GameStats {
 
 class Game {
 private:
+    struct Gun {
+        render::MeshId mesh;
+        render::MaterialId material;
+    };
     struct Tracer {
         math::Vec3 from;
         math::Vec3 to;
@@ -56,12 +62,12 @@ private:
     physics::FixedStepper stepper_;                    // 60 Hz steps, whatever the frame rate
     Species hunter_species_;
     Species fox_species_;
-    MeshId gun_mesh_;
+    Backdrop backdrop_;
+    Gun gun_;
     Hunter hunter_;
     std::vector<std::unique_ptr<Fox>> foxes_;
     FollowCamera camera_;
     std::vector<Tracer> tracers_;
-    std::vector<LineVertex> lines_; // scratch for drawing the tracers
     GameStats stats_;
     float reload_ = 0.0f; // seconds until the next shot
     std::mt19937 random_{20261124};
@@ -69,18 +75,18 @@ private:
 public:
     static constexpr std::size_t k_fox_count = 7;
 
-    // The hunter is CesiumMan, the foxes Fox, from `assets`; their meshes and the gun's go to `scene`.
+    // The hunter is CesiumMan, the foxes Fox, from `assets`; their meshes and the gun's go to `render_assets`.
     [[nodiscard]] static anim::Result<std::unique_ptr<Game>> create(const std::filesystem::path& assets,
-                                                                    ScenePass& scene);
-    Game(Species hunter, Species fox, MeshId gun);
+                                                                    render::Assets& render_assets);
+    Game(Species hunter, Species fox, const Backdrop& backdrop, const Gun& gun);
     Game(const Game&) = delete;
     Game& operator=(const Game&) = delete;
 
     void update(const GameInput& input, float seconds);
     // Input that turns toward the nearest fox and fires once it is in the crosshair (automated runs).
     [[nodiscard]] GameInput autopilot() const noexcept;
-    // Submits this frame to `scene`, for a target of the given aspect ratio.
-    void submit(ScenePass& scene, float aspect);
+    // Adds everything visible to `frame`, and returns the camera behind the hunter.
+    [[nodiscard]] render::Camera show(render::Frame& frame) const;
 
     [[nodiscard]] const GameStats& stats() const noexcept { return stats_; }
 

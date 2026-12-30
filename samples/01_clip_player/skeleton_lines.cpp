@@ -12,7 +12,7 @@ constexpr math::Vec4 k_target{1.00f, 0.90f, 0.10f, 1.0f};
 
 } // namespace
 
-void add_skeleton_lines(const SkeletonLinesDesc& desc, std::vector<LineVertex>& lines) {
+void add_skeleton_lines(const SkeletonLinesDesc& desc, std::vector<render::LineVertex>& lines) {
     for (anim::JointIndex joint = 0; joint < desc.skeleton.joint_count(); ++joint) {
         const anim::JointIndex parent = desc.skeleton.parent(joint);
         if (parent == anim::k_no_parent) {
@@ -25,7 +25,7 @@ void add_skeleton_lines(const SkeletonLinesDesc& desc, std::vector<LineVertex>& 
     }
 }
 
-void add_target_lines(math::Vec3 center, float arm, const math::Mat4& placed, std::vector<LineVertex>& lines) {
+void add_target_lines(math::Vec3 center, float arm, const math::Mat4& placed, std::vector<render::LineVertex>& lines) {
     for (const math::Vec3 axis : {math::axis::x, math::axis::y, math::axis::z}) {
         lines.push_back({math::transform_point(placed, center - axis * arm), k_target});
         lines.push_back({math::transform_point(placed, center + axis * arm), k_target});

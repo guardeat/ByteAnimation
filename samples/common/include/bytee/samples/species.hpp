@@ -6,8 +6,8 @@
 #include <bytee/anim/clip.hpp>
 #include <bytee/anim/ragdoll.hpp>
 #include <bytee/math/transform.hpp>
+#include <bytee/render/assets.hpp>
 #include <bytee/samples/character_model.hpp>
-#include <bytee/samples/scene_pass.hpp>
 
 #include <filesystem>
 #include <optional>
@@ -16,16 +16,16 @@
 namespace bytee::samples {
 
 struct SpeciesOptions {
-    float height = 1.0f;                       // meters: the rest pose's joints span this much vertically
-    float mass = 70.0f;                        // kg, for the ragdoll
-    bool ragdoll = false;                      // build a ragdoll description
-    math::Vec4 albedo{0.8f, 0.6f, 0.5f, 1.0f}; // linear
+    float height = 1.0f;                // meters: the rest pose's joints span this much vertically
+    float mass = 70.0f;                 // kg, for the ragdoll
+    bool ragdoll = false;               // build a ragdoll description
+    math::Vec3 color{0.8f, 0.6f, 0.5f}; // linear
 };
 
 struct Species {
     CharacterModel model;
-    MeshId mesh;
-    math::Vec4 albedo;
+    render::MeshId mesh;
+    render::MaterialId material;
     float scale = 1.0f;                  // model units -> meters
     math::Vec3 facing{0.0f, 0.0f, 1.0f}; // forward in model space (estimated)
     std::optional<anim::RagdollDesc> ragdoll;
@@ -38,8 +38,8 @@ struct Species {
     [[nodiscard]] math::Transform placement(math::Vec3 position, float heading) const noexcept;
 };
 
-// Loads `path` (it needs at least one clip) and uploads its mesh to `scene`.
-[[nodiscard]] anim::Result<Species> load_species(const std::filesystem::path& path, ScenePass& scene,
+// Loads `path` (it needs at least one clip) and uploads its mesh and material.
+[[nodiscard]] anim::Result<Species> load_species(const std::filesystem::path& path, render::Assets& assets,
                                                  const SpeciesOptions& options);
 
 } // namespace bytee::samples

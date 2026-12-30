@@ -2,8 +2,6 @@
 
 // A camera orbiting the character, and its mouse / keyboard controls.
 
-#include <bytee/math/mat.hpp>
-#include <bytee/math/projection.hpp>
 #include <bytee/math/vec.hpp>
 #include <bytee/platform/input.hpp>
 
@@ -30,7 +28,6 @@ struct OrbitCamera {
         return target +
                math::Vec3{std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)} * distance;
     }
-    [[nodiscard]] math::Mat4 view() const noexcept { return math::look_at(position(), target); }
 };
 
 // Drag with the left mouse button to orbit, W / S to zoom; the zoom keeps the distance between 0.3 and 8 times `size`

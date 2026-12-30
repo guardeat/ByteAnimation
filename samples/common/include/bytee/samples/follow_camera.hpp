@@ -2,10 +2,9 @@
 
 // An over-the-shoulder camera: it orbits a point above and to the right of the hunter, looking along the aim.
 
-#include <bytee/math/mat.hpp>
-#include <bytee/math/projection.hpp>
 #include <bytee/math/scalar.hpp>
 #include <bytee/math/vec.hpp>
+#include <bytee/render/camera.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -31,9 +30,11 @@ struct FollowCamera {
         eye.y = std::max(eye.y, 0.25f); // never below the ground
     }
 
-    [[nodiscard]] math::Mat4 view() const noexcept { return math::look_at(eye, eye + direction); }
-    [[nodiscard]] math::Mat4 view_projection(float aspect) const noexcept {
-        return math::perspective_reverse_z(0.9f, aspect, 0.05f) * view();
+    [[nodiscard]] render::Camera camera() const noexcept {
+        render::Camera camera = render::camera_looking_at(eye, eye + direction);
+        camera.vertical_fov = 0.9f;
+        camera.z_near = 0.05f;
+        return camera;
     }
 };
 

@@ -84,12 +84,13 @@ samples run (zero noise) → one commit.
   directory; samples off by default without the Vulkan SDK's shader compiler.
 - [x] **Step 17 — Samples on BytePlatform.** Windows, input, the frame clock and what feeds Dear ImGui come from
   BytePlatform instead of the window helpers compiled from ByteGPU's `samples/common`.
+- [x] **Step 18 — Samples on ByteRender.** Its `Frame` takes the place of our own scene pass and shaders.
 
 ## Later
 - State rules (conditional transitions), root rotation extraction
 - Secondary motion (springs), retargeting (humanoid profile), LOD, recording / replay, motion matching
 - Clip compression, SIMD pose blending, zero-weight pruning for plain blends
-- Sample: base color textures (image decoding), smooth normals
+- Sample: base color textures (image decoding)
 - FBX import (e.g. ufbx) for Mixamo assets; command-line converter (glTF → runtime files)
 - Data-driven descriptions (files), editor tooling
 - Shared-library builds, packaging (`install()` + `find_package(ByteAnimation)`)

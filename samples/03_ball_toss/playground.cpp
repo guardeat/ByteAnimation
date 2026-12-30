@@ -187,7 +187,7 @@ math::Vec3 Playground::on_ground(math::Vec3 point) const noexcept {
 void Playground::balls(std::vector<BallView>& out) const {
     out.clear();
     for (const LiveBall& ball : impl_->balls) {
-        out.push_back({.transform = math::to_mat4(impl_->world.transform(ball.body)), .kind = ball.kind});
+        out.push_back({.transform = impl_->world.transform(ball.body), .kind = ball.kind});
     }
 }
 

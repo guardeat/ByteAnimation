@@ -42,27 +42,28 @@ std::unique_ptr<App> App::create(const AppDesc& desc, core::Logger& logger) {
         return nullptr;
     }
     auto ui = std::make_unique<ImGuiBridge>(); // first: the HUD pass builds its font texture from ImGui's context
-    core::Result<ScenePass> scene = create_scene_pass(gpu->device, swapchain->format(), desc.frames_in_flight);
+    core::Result<render::Renderer> renderer = render::create_renderer(
+        gpu->device, {.target_format = swapchain->format(), .frames_in_flight = desc.frames_in_flight});
     core::Result<ImGuiPass> hud = create_imgui_pass(gpu->device, swapchain->format(), desc.frames_in_flight);
-    if (!scene || !hud) {
-        logger.error("cannot create the passes: {}", (!scene ? scene.error() : hud.error()).message());
+    if (!renderer || !hud) {
+        logger.error("cannot create the renderer: {}", (!renderer ? renderer.error() : hud.error()).message());
         return nullptr;
     }
     logger.info("{} on {} at {}x{}", desc.title, gpu->device.adapter().name, swapchain->extent().width,
                 swapchain->extent().height);
     return std::make_unique<App>(Private{}, logger, *std::move(platform), *std::move(window), std::move(gpu),
-                                 *std::move(swapchain), std::move(ui), *std::move(scene), *std::move(hud));
+                                 *std::move(swapchain), std::move(ui), *std::move(renderer), *std::move(hud));
 }
 
 App::App(Private, core::Logger& logger, platform::Platform platform, platform::Window window, std::unique_ptr<Gpu> gpu,
-         gpu::Swapchain swapchain, std::unique_ptr<ImGuiBridge> ui, ScenePass scene, ImGuiPass hud)
+         gpu::Swapchain swapchain, std::unique_ptr<ImGuiBridge> ui, render::Renderer renderer, ImGuiPass hud)
     : logger_(&logger)
     , platform_(std::move(platform))
     , window_(std::move(window))
     , gpu_(std::move(gpu))
     , swapchain_(std::move(swapchain))
     , ui_(std::move(ui))
-    , scene_(std::move(scene))
+    , renderer_(std::move(renderer))
     , hud_(std::move(hud))
     , graph_(std::make_unique<gpu::graph::RenderGraph>(gpu_->device)) {}
 
@@ -81,12 +82,12 @@ int App::run(const FrameCallbacks& callbacks, std::optional<std::uint64_t> max_f
         begin_frame(seconds);
 
         swapchain_.resize(to_extent(window_.framebuffer_size())); // no-op unless the size changed
-        core::Result<gpu::SwapchainFrame> frame = swapchain_.acquire();
-        if (!frame) {
-            logger_->error("acquire failed: {}", frame.error().message());
+        core::Result<gpu::SwapchainFrame> image = swapchain_.acquire();
+        if (!image) {
+            logger_->error("acquire failed: {}", image.error().message());
             return 1;
         }
-        minimized = !frame->is_valid();
+        minimized = !image->is_valid();
         if (minimized) {
             ImGui::EndFrame(); // nothing to draw the UI on
             continue;
@@ -97,9 +98,9 @@ int App::run(const FrameCallbacks& callbacks, std::optional<std::uint64_t> max_f
         }
         callbacks.build_ui();
         ImGui::Render();
-        const core::Extent2D extent = swapchain_.extent();
-        callbacks.submit(scene_, static_cast<float>(extent.width) / static_cast<float>(extent.height));
-        if (core::Result<void> rendered = render(*frame); !rendered) {
+        frame_.clear();
+        const render::Camera camera = callbacks.show(frame_);
+        if (core::Result<void> rendered = render(*image, camera); !rendered) {
             logger_->error("frame failed: {}", rendered.error().message());
             return 1;
         }
@@ -122,13 +123,12 @@ void App::begin_frame(float seconds) {
     }
 }
 
-core::Result<void> App::render(gpu::SwapchainFrame frame) {
+core::Result<void> App::render(gpu::SwapchainFrame image, const render::Camera& camera) {
     gpu::graph::RenderGraph& graph = *graph_;
     graph.reset();
     const gpu::graph::TextureRef backbuffer = graph.import_texture(
-        "backbuffer", frame.texture, {.before = gpu::ResourceState::Undefined, .after = gpu::ResourceState::Present});
-    scene_.set_target(backbuffer);
-    graph.add_pass("Scene", scene_);
+        "backbuffer", image.texture, {.before = gpu::ResourceState::Undefined, .after = gpu::ResourceState::Present});
+    BYTEE_TRY(renderer_.draw(graph, frame_, {.camera = camera, .target = backbuffer}));
     hud_.set_target(backbuffer);
     graph.add_pass("HUD", hud_);
     core::Result<gpu::CommandList> commands = graph.record();

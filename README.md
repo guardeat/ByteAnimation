@@ -59,7 +59,7 @@ Physics-driven characters (`<bytee/anim/physical_character.hpp>`): also link `by
 and neither BytePhysics nor Jolt is fetched.
 
 Requirements: CMake 3.25+ and a C++23 compiler with `std::expected` (Apple Clang 16+, Clang 17+, GCC 13+, MSVC 2022
-17.6+). ByteMath, BytePhysics and (for the samples) ByteGPU are fetched; directories of those names next to
+17.6+). ByteMath, BytePhysics and (for the samples) ByteGPU, ByteRender and BytePlatform are fetched; directories of those names next to
 ByteAnimation are used instead of fetching.
 
 ## Build, test, samples
