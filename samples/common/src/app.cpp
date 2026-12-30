@@ -8,8 +8,6 @@
 
 namespace bytee::samples {
 
-namespace rhi = render::rhi;
-
 namespace {
 
 core::Extent2D to_extent(platform::Size size) noexcept {
@@ -35,7 +33,7 @@ std::unique_ptr<App> App::create(const AppDesc& desc, core::Logger& logger) {
     }
     // Moved to the heap before anything points at its device: the app then takes it without moving the device.
     auto gpu = std::make_unique<Gpu>(*std::move(created_gpu));
-    core::Result<rhi::Swapchain> swapchain =
+    core::Result<gpu::Swapchain> swapchain =
         gpu->device.create_swapchain({.window = to_native_window(window->native_handle()),
                                       .extent = to_extent(window->framebuffer_size()),
                                       .frames_in_flight = desc.frames_in_flight});
@@ -57,7 +55,7 @@ std::unique_ptr<App> App::create(const AppDesc& desc, core::Logger& logger) {
 }
 
 App::App(Private, core::Logger& logger, platform::Platform platform, platform::Window window, std::unique_ptr<Gpu> gpu,
-         rhi::Swapchain swapchain, std::unique_ptr<ImGuiBridge> ui, ScenePass scene, ImGuiPass hud)
+         gpu::Swapchain swapchain, std::unique_ptr<ImGuiBridge> ui, ScenePass scene, ImGuiPass hud)
     : logger_(&logger)
     , platform_(std::move(platform))
     , window_(std::move(window))
@@ -66,7 +64,7 @@ App::App(Private, core::Logger& logger, platform::Platform platform, platform::W
     , ui_(std::move(ui))
     , scene_(std::move(scene))
     , hud_(std::move(hud))
-    , graph_(std::make_unique<render::RenderGraph>(gpu_->device)) {}
+    , graph_(std::make_unique<gpu::graph::RenderGraph>(gpu_->device)) {}
 
 App::~App() = default;
 
@@ -83,7 +81,7 @@ int App::run(const FrameCallbacks& callbacks, std::optional<std::uint64_t> max_f
         begin_frame(seconds);
 
         swapchain_.resize(to_extent(window_.framebuffer_size())); // no-op unless the size changed
-        core::Result<rhi::SwapchainFrame> frame = swapchain_.acquire();
+        core::Result<gpu::SwapchainFrame> frame = swapchain_.acquire();
         if (!frame) {
             logger_->error("acquire failed: {}", frame.error().message());
             return 1;
@@ -124,16 +122,16 @@ void App::begin_frame(float seconds) {
     }
 }
 
-core::Result<void> App::render(rhi::SwapchainFrame frame) {
-    render::RenderGraph& graph = *graph_;
+core::Result<void> App::render(gpu::SwapchainFrame frame) {
+    gpu::graph::RenderGraph& graph = *graph_;
     graph.reset();
-    const render::TextureRef backbuffer = graph.import_texture(
-        "backbuffer", frame.texture, {.before = rhi::ResourceState::Undefined, .after = rhi::ResourceState::Present});
+    const gpu::graph::TextureRef backbuffer = graph.import_texture(
+        "backbuffer", frame.texture, {.before = gpu::ResourceState::Undefined, .after = gpu::ResourceState::Present});
     scene_.set_target(backbuffer);
     graph.add_pass("Scene", scene_);
     hud_.set_target(backbuffer);
     graph.add_pass("HUD", hud_);
-    core::Result<rhi::CommandList> commands = graph.record();
+    core::Result<gpu::CommandList> commands = graph.record();
     if (!commands) {
         return std::move(commands).error();
     }

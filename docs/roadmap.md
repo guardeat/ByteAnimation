@@ -6,7 +6,7 @@ samples run (zero noise) → one commit.
 ## Phase 0 — Foundation
 - [x] **Step 0 — Rules & design.** `CLAUDE.md`, `docs/architecture.md`, `docs/roadmap.md`. Decisions: compiled
   C++23 library `bytee::anim`; core depends only on ByteMath; pose = transform + stiffness; code-first pose algebra
-  compiled to shared programs; inertialization by default; Jolt in a separate physics module; ByteRender only in
+  compiled to shared programs; inertialization by default; Jolt in a separate physics module; ByteGPU only in
   samples.
 - [x] **Step 1 — Build system.** CMake (static `bytee::anim`, ByteMath from the sibling directory), presets
   (debug / release / asan / tsan), warnings as errors, LTO, sanitizers, `format` / `format_check`, doctest and
@@ -19,7 +19,7 @@ samples run (zero noise) → one commit.
   clamp. Tests.
 - [x] **Step 4 — Importer.** glTF (cgltf) → skeleton, skins, clips (`bytee::anim_importer`); runtime file format
   (`archive.hpp`) with skeleton fingerprints. Tests with Khronos sample models.
-- [x] **Step 5 — First sample.** `01_clip_player` (ByteRender): skinned characters playing their clips, skeleton
+- [x] **Step 5 — First sample.** `01_clip_player` (ByteGPU): skinned characters playing their clips, skeleton
   overlay colored by stiffness, ImGui timeline, model / clip switching, headless `--screenshot`.
 
 ## Phase 2 — Pose algebra
@@ -78,12 +78,12 @@ samples run (zero noise) → one commit.
   and other controllers (ragdolls and balls ignore it; the ragdolls' legs still kick balls); the level gains a ramp and steps; foot placement goals raycast the level under the feet.
 
 ## Phase 7 — Usable on its own
-- [x] **Step 15 — Fetched dependencies.** ByteMath, BytePhysics and ByteRender fetched (pinned commit, SHA-256) when there
+- [x] **Step 15 — Fetched dependencies.** ByteMath, BytePhysics and ByteGPU fetched (pinned commit, SHA-256) when there
   is no sibling directory; README with a complete example.
 - [x] **Step 16 — Relocatable.** No absolute paths in samples and tests; `cmake --fresh` is enough after moving the
   directory; samples off by default without the Vulkan SDK's shader compiler.
 - [x] **Step 17 — Samples on BytePlatform.** Windows, input, the frame clock and what feeds Dear ImGui come from
-  BytePlatform instead of the window helpers compiled from ByteRender's `samples/common`.
+  BytePlatform instead of the window helpers compiled from ByteGPU's `samples/common`.
 
 ## Later
 - State rules (conditional transitions), root rotation extraction

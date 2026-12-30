@@ -27,8 +27,8 @@ and standalone: the core depends only on ByteMath. **Performance is a primary go
    `bytee::physics`) ← tools / samples / user code, which link one BytePhysics implementation (`bytee::physics_jolt`,
    or `bytee::physics_scripted` for logic tests). Lower layers never include higher ones. The core has **no dependency
    besides ByteMath and the standard library**; nothing in ByteAnimation knows Jolt.
-2. Third-party code (cgltf, ByteRender, BytePlatform, doctest) is linked `PRIVATE` to the module that needs it and never
-   appears in core headers. **ByteRender and BytePlatform are used only by samples and visual tests**;
+2. Third-party code (cgltf, ByteGPU, BytePlatform, doctest) is linked `PRIVATE` to the module that needs it and never
+   appears in core headers. **ByteGPU and BytePlatform are used only by samples and visual tests**;
    neither depends on ByteAnimation.
 3. **No static classes, no singletons, no global mutable state.** Every object is an instance.
 4. **Shared data is immutable; per-character state is small.** Skeletons, clips and compiled pose programs are built
@@ -110,7 +110,7 @@ and standalone: the core depends only on ByteMath. **Performance is a primary go
   (`namespace math = bytee::math;` in sources is fine).
 - Files: `snake_case.hpp` / `.cpp`, one main type per file; public headers under `include/bytee/anim/`, sources in
   `src/`. CMake modules: `snake_case.cmake`.
-- Formatting enforced by `.clang-format` (the ByteRender style: 4 spaces, 120 columns). Warnings are errors.
+- Formatting enforced by `.clang-format` (the ByteGPU style: 4 spaces, 120 columns). Warnings are errors.
 - Comments: plain `//`, explaining why and contracts; no Doxygen markup.
 
 ### Class / struct layout
@@ -136,6 +136,6 @@ Plain-data structs list their fields first, then any functions.
 
 ## Platforms & toolchain
 - C++23 with `std::expected`: Apple Clang 16+, Clang 17+ (libc++ or libstdc++ 12+), GCC 13+, MSVC 2022 (17.6+).
-- Minimum CMake 3.25. ByteMath, BytePhysics and ByteRender from the sibling directories when they exist
+- Minimum CMake 3.25. ByteMath, BytePhysics and ByteGPU from the sibling directories when they exist
   (`BYTEE_ANIM_<LIBRARY>_DIR`), else fetched. Fetched dependencies come via `FetchContent`, pinned by version or commit
   and SHA-256.

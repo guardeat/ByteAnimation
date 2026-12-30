@@ -18,7 +18,7 @@ commit passes the full gate (four presets from scratch, tests, benchmarks build,
 | D3 | Strong ids per module: change `Id<IdKind>` (one core enum) to `Id<Tag_>` with tag types, so physics defines `PartId` / `RagdollHandle` without adding physics names to the core. | Accept. |
 | D4 | Compile Jolt with optimizations in Debug builds (our code stays `-O0`). Debug physics steps currently cost ~5–15 ms; Fox Hunt in Debug spiked to 105 ms. | Accept (documented in the dependencies module). |
 | D5 | Split the single test executable per module (`core`, `importer`, `physics`, `physics_jolt`) with doctest `TEST_SUITE`s and per-suite ctest entries. | Accept. |
-| D6 | Samples' shared code gets namespaced includes (`#include <bytee/samples/scene_pass.hpp>`) to avoid clashing with ByteRender's `samples/common`. | Accept. |
+| D6 | Samples' shared code gets namespaced includes (`#include <bytee/samples/scene_pass.hpp>`) to avoid clashing with ByteGPU's `samples/common`. | Accept. |
 
 ---
 

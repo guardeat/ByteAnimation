@@ -59,7 +59,7 @@ Physics-driven characters (`<bytee/anim/physical_character.hpp>`): also link `by
 and neither BytePhysics nor Jolt is fetched.
 
 Requirements: CMake 3.25+ and a C++23 compiler with `std::expected` (Apple Clang 16+, Clang 17+, GCC 13+, MSVC 2022
-17.6+). ByteMath, BytePhysics and (for the samples) ByteRender are fetched; directories of those names next to
+17.6+). ByteMath, BytePhysics and (for the samples) ByteGPU are fetched; directories of those names next to
 ByteAnimation are used instead of fetching.
 
 ## Build, test, samples
@@ -69,7 +69,7 @@ cmake --preset release && cmake --build --preset release && ctest --preset relea
 ./build/release/bin/02_fox_hunt
 ./build/release/bin/03_ball_toss            # physics: characters are hit, fall and get up
 ```
-The samples need Vulkan ([setup](https://github.com/guardeat/ByteRender#setup)); without its shader compiler
+The samples need Vulkan ([setup](https://github.com/guardeat/ByteGPU#setup)); without its shader compiler
 (`glslangValidator`) they are left out and everything else builds.
 
 Moved the directory? CMake's caches record absolute paths: configure once with `cmake --fresh --preset <preset>` (CMake

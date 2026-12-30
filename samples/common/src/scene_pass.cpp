@@ -15,11 +15,9 @@
 
 namespace bytee::samples {
 
-namespace rhi = render::rhi;
-
 namespace {
 
-constexpr rhi::Format k_depth_format = rhi::Format::D32Float;
+constexpr gpu::Format k_depth_format = gpu::Format::D32Float;
 
 // Matches PushConstants in shaders/scene.glsl.
 struct PushConstants {
@@ -31,10 +29,10 @@ struct PushConstants {
 };
 static_assert(sizeof(PushConstants) == 112);
 
-core::Result<rhi::Buffer> upload_buffer(rhi::Device& device, uint64_t size, const char* name) {
+core::Result<gpu::Buffer> upload_buffer(gpu::Device& device, uint64_t size, const char* name) {
     return device.create_buffer({.size = std::max<uint64_t>(size, 64),
-                                 .usage = rhi::BufferUsage::Storage,
-                                 .memory = rhi::MemoryLocation::Upload,
+                                 .usage = gpu::BufferUsage::Storage,
+                                 .memory = gpu::MemoryLocation::Upload,
                                  .debug_name = name});
 }
 
@@ -85,13 +83,13 @@ MeshData make_sphere(float radius, uint32_t rings, uint32_t segments) {
     return mesh;
 }
 
-core::Result<ScenePass> create_scene_pass(rhi::Device& device, rhi::Format color_format, uint32_t frames_in_flight,
+core::Result<ScenePass> create_scene_pass(gpu::Device& device, gpu::Format color_format, uint32_t frames_in_flight,
                                           const ScenePassLimits& limits) {
     ScenePass pass;
     pass.device_ = &device;
     pass.limits_ = limits;
     const std::array color_formats{color_format};
-    core::Result<rhi::GraphicsPipeline> skinned = device.create_graphics_pipeline({
+    core::Result<gpu::GraphicsPipeline> skinned = device.create_graphics_pipeline({
         .vertex = {.spirv = shaders::skinned_vert},
         .fragment = {.spirv = shaders::skinned_frag},
         .color_formats = color_formats,
@@ -99,7 +97,7 @@ core::Result<ScenePass> create_scene_pass(rhi::Device& device, rhi::Format color
         .depth = {.test = true, .write = true},
         .debug_name = "skinned mesh",
     });
-    core::Result<rhi::GraphicsPipeline> ground = device.create_graphics_pipeline({
+    core::Result<gpu::GraphicsPipeline> ground = device.create_graphics_pipeline({
         .vertex = {.spirv = shaders::ground_vert},
         .fragment = {.spirv = shaders::ground_frag},
         .color_formats = color_formats,
@@ -108,13 +106,13 @@ core::Result<ScenePass> create_scene_pass(rhi::Device& device, rhi::Format color
         .debug_name = "ground",
     });
     // Lines draw over everything (no depth test): skeletons stay visible inside their meshes.
-    core::Result<rhi::GraphicsPipeline> lines = device.create_graphics_pipeline({
+    core::Result<gpu::GraphicsPipeline> lines = device.create_graphics_pipeline({
         .vertex = {.spirv = shaders::lines_vert},
         .fragment = {.spirv = shaders::lines_frag},
         .color_formats = color_formats,
         .depth_format = k_depth_format,
-        .topology = rhi::PrimitiveTopology::LineList,
-        .blend = rhi::BlendMode::AlphaBlend,
+        .topology = gpu::PrimitiveTopology::LineList,
+        .blend = gpu::BlendMode::AlphaBlend,
         .debug_name = "lines",
     });
     if (!skinned || !ground || !lines) {
@@ -126,9 +124,9 @@ core::Result<ScenePass> create_scene_pass(rhi::Device& device, rhi::Format color
 
     pass.frames_.resize(frames_in_flight);
     for (ScenePass::FrameBuffers& frame : pass.frames_) {
-        core::Result<rhi::Buffer> joints =
+        core::Result<gpu::Buffer> joints =
             upload_buffer(device, uint64_t{limits.joint_matrices} * sizeof(math::Mat4), "joint matrices");
-        core::Result<rhi::Buffer> line_buffer =
+        core::Result<gpu::Buffer> line_buffer =
             upload_buffer(device, uint64_t{limits.line_vertices} * sizeof(LineVertex), "lines");
         if (!joints || !line_buffer) {
             return !joints ? joints.error() : line_buffer.error();
@@ -143,13 +141,13 @@ core::Result<ScenePass> create_scene_pass(rhi::Device& device, rhi::Format color
 }
 
 core::Result<MeshId> ScenePass::add_mesh(std::span<const SkinnedVertex> vertices, std::span<const uint32_t> indices) {
-    core::Result<rhi::Buffer> vertex_buffer =
+    core::Result<gpu::Buffer> vertex_buffer =
         device_->create_buffer({.size = vertices.size_bytes(),
-                                .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::CopyDst,
+                                .usage = gpu::BufferUsage::Storage | gpu::BufferUsage::CopyDst,
                                 .debug_name = "skinned vertices"});
-    core::Result<rhi::Buffer> index_buffer =
+    core::Result<gpu::Buffer> index_buffer =
         device_->create_buffer({.size = indices.size_bytes(),
-                                .usage = rhi::BufferUsage::Index | rhi::BufferUsage::CopyDst,
+                                .usage = gpu::BufferUsage::Index | gpu::BufferUsage::CopyDst,
                                 .debug_name = "skinned indices"});
     if (!vertex_buffer || !index_buffer) {
         return !vertex_buffer ? vertex_buffer.error() : index_buffer.error();
@@ -184,14 +182,14 @@ void ScenePass::draw_lines(std::span<const LineVertex> lines) {
     lines_.insert(lines_.end(), kept.begin(), kept.end());
 }
 
-void ScenePass::setup(render::PassBuilder& builder) {
+void ScenePass::setup(gpu::graph::PassBuilder& builder) {
     const core::Extent3D extent = builder.desc(target_).extent;
     depth_ = builder.create_texture("depth", {.extent = extent, .format = k_depth_format});
     builder.color_attachment({.texture = target_, .clear = k_sky});
-    builder.depth_attachment({.texture = depth_, .store = rhi::StoreOp::DontCare});
+    builder.depth_attachment({.texture = depth_, .store = gpu::StoreOp::DontCare});
 }
 
-void ScenePass::execute(render::PassContext& context) {
+void ScenePass::execute(gpu::graph::PassContext& context) {
     const FrameBuffers& frame = frames_[frame_index_];
     frame_index_ = (frame_index_ + 1) % static_cast<uint32_t>(frames_.size());
 
@@ -199,7 +197,7 @@ void ScenePass::execute(render::PassContext& context) {
         .view_projection = view_.view_projection,
         .camera_position = math::extend(view_.camera_position, view_.cell_size),
     };
-    rhi::CommandList& commands = context.commands();
+    gpu::CommandList& commands = context.commands();
     commands.bind_pipeline(ground_pipeline_);
     commands.push_constants(constants);
     commands.draw(6);
@@ -213,7 +211,7 @@ void ScenePass::execute(render::PassContext& context) {
             constants.vertices = device_->info(mesh.vertices).device_address;
             constants.joints = joints + uint64_t{draw.first_joint} * sizeof(math::Mat4);
             commands.push_constants(constants);
-            commands.bind_index_buffer(mesh.indices, 0, rhi::IndexType::Uint32);
+            commands.bind_index_buffer(mesh.indices, 0, gpu::IndexType::Uint32);
             commands.draw_indexed(mesh.index_count);
         }
     }

@@ -1,18 +1,18 @@
-# ByteRender samples. ByteRender is used here only: the libraries never depend on it.
+# ByteGPU samples. ByteGPU is used here only: the libraries never depend on it.
 #
-# Windows, input and the frame clock are BytePlatform's. The pass that draws Dear ImGui is ByteRender's own sample helper
+# Windows, input and the frame clock are BytePlatform's. The pass that draws Dear ImGui is ByteGPU's own sample helper
 # (samples/common) and what feeds it input is BytePlatform's (samples/imgui): both are compiled from those source trees
 # rather than copied. The libraries themselves come from add_subdirectory.
 
-bytee_anim_find_library(byterender_dir ByteRender "${BYTEE_ANIM_BYTERENDER_DIR}"
-    e3b1fc9f613e51992126375a8fd929a8a25277af
-    896fb6fa2254573ac90e91ef66dc6afe93ca0c44e53b68ccf22d8cf522a66527)
-if(NOT TARGET bytee::render_graph)
-    add_subdirectory("${byterender_dir}" "${PROJECT_BINARY_DIR}/_deps/byterender" EXCLUDE_FROM_ALL)
+bytee_anim_find_library(bytegpu_dir ByteGPU "${BYTEE_ANIM_BYTEGPU_DIR}"
+    f8e410ed847729db3637fac809b4fa80548a1680
+    14bfcb61ba2bfb45b2efa651d07918018ab529469b7e082805aafea860cef6bc)
+if(NOT TARGET bytee::gpu_graph)
+    add_subdirectory("${bytegpu_dir}" "${PROJECT_BINARY_DIR}/_deps/bytegpu" EXCLUDE_FROM_ALL)
 endif()
-set(byterender_common "${byterender_dir}/samples/common")
+set(bytegpu_common "${bytegpu_dir}/samples/common")
 
-# GLSL -> SPIR-V embedded as C++ arrays, like ByteRender's bytee_add_shaders (whose paths are relative to the calling
+# GLSL -> SPIR-V embedded as C++ arrays, like ByteGPU's bytee_add_shaders (whose paths are relative to the calling
 # project, so it cannot be called from here): `#include "skinned.vert.hpp"` -> shaders::skinned_vert.
 function(bytee_anim_add_shaders target)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES")
@@ -32,10 +32,10 @@ function(bytee_anim_add_shaders target)
             OUTPUT "${header}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${output_dir}"
             COMMAND "${BYTEE_GLSLANG_VALIDATOR}" -V --target-env vulkan1.3 --quiet $<$<CONFIG:Debug>:-g>
-                    "-I${byterender_dir}/shaders" # ByteRender's shader headers (bytee/bindless.glsl)
+                    "-I${bytegpu_dir}/shaders" # ByteGPU's shader headers (bytee/bindless.glsl)
                     --depfile "${depfile}" -o "${spirv}" "${source_path}"
             COMMAND "${CMAKE_COMMAND}" -DINPUT=${spirv} -DOUTPUT=${header} -DNAME=${variable_name} -DNAMESPACE=shaders
-                    -P "${byterender_dir}/cmake/bytee_embed_spirv.cmake"
+                    -P "${bytegpu_dir}/cmake/bytee_embed_spirv.cmake"
             DEPENDS "${source_path}"
             DEPFILE "${depfile}"
             COMMENT "Compiling shader ${file_name}"
@@ -49,8 +49,8 @@ endfunction()
 
 # BytePlatform on GLFW, and Dear ImGui fed from its events (bytee_platform_sample_imgui).
 bytee_anim_find_library(byteplatform_dir BytePlatform "${BYTEE_ANIM_BYTEPLATFORM_DIR}"
-    8b2dcc00230c9ebf33245b82f1fcdeed6974d169
-    e630068d77547d7b0dbb09f0f9af0a07afb59a654ac798715d30944d8d3c49dd)
+    43c3a6053c83573679786725712263750e001b89
+    4a6527e5e81c6e2bf22fc638e2461040c3941f6c78d0ae2d43a9399f38e6dae8)
 if(NOT TARGET bytee::platform)
     add_subdirectory("${byteplatform_dir}" "${PROJECT_BINARY_DIR}/_deps/byteplatform" EXCLUDE_FROM_ALL)
 endif()
@@ -59,11 +59,11 @@ if(NOT TARGET bytee_platform_sample_imgui)
         EXCLUDE_FROM_ALL)
 endif()
 
-add_library(bytee_anim_sample_imgui STATIC "${byterender_common}/imgui_pass.cpp")
-target_include_directories(bytee_anim_sample_imgui PUBLIC "${byterender_common}")
-target_link_libraries(bytee_anim_sample_imgui PUBLIC bytee::render_graph bytee_platform_sample_imgui)
-bytee_anim_add_shaders(bytee_anim_sample_imgui SOURCES "${byterender_common}/shaders/imgui.vert"
-                                                       "${byterender_common}/shaders/imgui.frag")
+add_library(bytee_anim_sample_imgui STATIC "${bytegpu_common}/imgui_pass.cpp")
+target_include_directories(bytee_anim_sample_imgui PUBLIC "${bytegpu_common}")
+target_link_libraries(bytee_anim_sample_imgui PUBLIC bytee::gpu_graph bytee_platform_sample_imgui)
+bytee_anim_add_shaders(bytee_anim_sample_imgui SOURCES "${bytegpu_common}/shaders/imgui.vert"
+                                                    "${bytegpu_common}/shaders/imgui.frag")
 bytee_anim_configure_target(bytee_anim_sample_imgui)
 
 # Shared by the samples (headers under <bytee/samples/...>): the windowed app and its frame loop, GPU setup, ImGui,
@@ -73,8 +73,8 @@ add_library(bytee_anim_sample_common STATIC common/src/app.cpp common/src/charac
                                             common/src/model_info.cpp common/src/offscreen.cpp
                                             common/src/player_input.cpp common/src/scene_pass.cpp common/src/species.cpp)
 target_include_directories(bytee_anim_sample_common PUBLIC common/include
-                                                    PRIVATE "${byteplatform_dir}/samples/byterender")
-target_link_libraries(bytee_anim_sample_common PUBLIC bytee::platform_glfw bytee_anim_sample_imgui bytee::render_graph
+                                                    PRIVATE "${byteplatform_dir}/samples/bytegpu")
+target_link_libraries(bytee_anim_sample_common PUBLIC bytee::platform_glfw bytee_anim_sample_imgui bytee::gpu_graph
                                                       bytee::anim_importer bytee::anim_physics PRIVATE bytee_anim_cgltf)
 bytee_anim_add_shaders(bytee_anim_sample_common SOURCES common/shaders/skinned.vert common/shaders/skinned.frag
                                                         common/shaders/ground.vert common/shaders/ground.frag

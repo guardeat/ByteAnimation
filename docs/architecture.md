@@ -11,7 +11,7 @@
 - **Fast and scalable.** Shared immutable data, small per-character state, structure-of-arrays poses, no allocation
   while evaluating, characters independent of each other (parallel by construction).
 - **Standalone core.** Only ByteMath and the standard library; physics (on BytePhysics), importing (cgltf) and
-  rendering (ByteRender) live in separate modules.
+  rendering (ByteGPU) live in separate modules.
 
 ## 2. Modules and layout
 ```
@@ -23,7 +23,7 @@ bytee::anim_physics    physical characters on BytePhysics' API (bytee::physics):
                        (a program links one BytePhysics implementation: bytee::physics_jolt or bytee::physics_scripted)
 bytee::anim_importer   glTF → skeleton, skins, clips (cgltf, private)                     (step 4)
                        (both depend on the core only; neither on the other)
-samples/               ByteRender samples (01_clip_player, 02_fox_hunt, 03_ball_toss; shared samples/common)
+samples/               ByteGPU samples (01_clip_player, 02_fox_hunt, 03_ball_toss; shared samples/common)
 ```
 ```
 include/bytee/anim/          public API (one concept per header)
@@ -415,7 +415,7 @@ A translation layer between animation and physics:
 ## 13. Build and testing
 - CMake static library `bytee::anim` (C++23), linking `bytee::math` publicly. ByteMath comes from
   `BYTEE_ANIM_BYTEMATH_DIR` unless a `bytee::math` target already exists.
-- The ByteEngine libraries (`BYTEE_ANIM_BYTEMATH_DIR`, `BYTEE_ANIM_BYTEPHYSICS_DIR`, `BYTEE_ANIM_BYTERENDER_DIR`,
+- The ByteEngine libraries (`BYTEE_ANIM_BYTEMATH_DIR`, `BYTEE_ANIM_BYTEPHYSICS_DIR`, `BYTEE_ANIM_BYTEGPU_DIR`,
   `BYTEE_ANIM_BYTEPLATFORM_DIR`) come
   from the sibling directory when there is one, so they are developed together; an empty option fetches the commit pinned
   (with its SHA-256) in `cmake/bytee_anim_dependencies.cmake` / `samples/CMakeLists.txt`. Move a pin when ByteAnimation
@@ -489,16 +489,16 @@ A translation layer between animation and physics:
   `cmake --build --preset release && build/release/bin/bytee_anim_benchmarks`; `--quick` (100 characters, 8 physical
   ones, one run) is registered in ctest as `bytee_anim_benchmarks.quick` (label `benchmark`; exclude with
   `ctest -LE benchmark`), judged by exit code. Output is the result lines only.
-- Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds where glslangValidator is found) builds the samples with ByteRender from
-  `BYTEE_ANIM_BYTERENDER_DIR` (added with `add_subdirectory`; needs Vulkan).
+- Option `BYTEE_ANIM_BUILD_SAMPLES` (default on for top-level builds where glslangValidator is found) builds the samples with ByteGPU from
+  `BYTEE_ANIM_BYTEGPU_DIR` (added with `add_subdirectory`; needs Vulkan).
   Windows, input and the frame clock are BytePlatform's (`bytee::platform_glfw`, from `BYTEE_ANIM_BYTEPLATFORM_DIR`).
-  The pass that draws Dear ImGui is ByteRender's own sample helper (`samples/common`), what feeds it input is
+  The pass that draws Dear ImGui is ByteGPU's own sample helper (`samples/common`), what feeds it input is
   BytePlatform's (`samples/imgui`); both are compiled from those trees. Neither library is modified, and neither
   depends on ByteAnimation.
 
 ## 14. Samples
 - `samples/common` (`bytee_anim_sample_common`, headers under `<bytee/samples/...>` so they never clash with
-  ByteRender's own `samples/common` headers): `App` (platform, window, GPU, swapchain, ImGui, the scene and HUD passes,
+  ByteGPU's own `samples/common` headers): `App` (platform, window, GPU, swapchain, ImGui, the scene and HUD passes,
   the render graph and the frame loop; a sample supplies `update` / `build_ui` / `submit` callbacks and reads
   `input()`, which is without what the UI took), `CommandLine` (declared
   options, flags and positional arguments; unknown options are errors; the common `--frames`, `--screenshot`,

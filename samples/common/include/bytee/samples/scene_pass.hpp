@@ -15,8 +15,8 @@
 // rewritten), and read by the shaders through their device addresses. Meshes are uploaded once.
 
 #include <bytee/core/result.hpp>
+#include <bytee/gpu/graph/render_graph.hpp>
 #include <bytee/math/mat.hpp>
-#include <bytee/render/graph/render_graph.hpp>
 #include <bytee/samples/character_model.hpp>
 
 #include <cstdint>
@@ -64,8 +64,8 @@ struct ScenePassLimits {
 class ScenePass {
 private:
     struct Mesh {
-        render::rhi::Buffer vertices;
-        render::rhi::Buffer indices;
+        gpu::Buffer vertices;
+        gpu::Buffer indices;
         std::uint32_t index_count = 0;
     };
     struct Draw {
@@ -74,28 +74,28 @@ private:
         math::Vec4 albedo;
     };
     struct FrameBuffers {
-        render::rhi::Buffer joints;
-        render::rhi::Buffer lines;
+        gpu::Buffer joints;
+        gpu::Buffer lines;
     };
 
-    render::rhi::Device* device_ = nullptr;
-    render::rhi::GraphicsPipeline skinned_pipeline_;
-    render::rhi::GraphicsPipeline ground_pipeline_;
-    render::rhi::GraphicsPipeline line_pipeline_;
+    gpu::Device* device_ = nullptr;
+    gpu::GraphicsPipeline skinned_pipeline_;
+    gpu::GraphicsPipeline ground_pipeline_;
+    gpu::GraphicsPipeline line_pipeline_;
     ScenePassLimits limits_;
     std::vector<Mesh> meshes_;
     std::vector<FrameBuffers> frames_; // ring, one per frame in flight
     std::uint32_t frame_index_ = 0;
 
-    render::TextureRef target_;
-    render::TextureRef depth_;
+    gpu::graph::TextureRef target_;
+    gpu::graph::TextureRef depth_;
     SceneView view_;
     std::vector<Draw> draws_;                // this frame's
     std::vector<math::Mat4> joint_matrices_; // this frame's, every draw's matrices in order
     std::vector<LineVertex> lines_;          // this frame's
 
 public:
-    static constexpr render::rhi::ClearColor k_sky{0.55f, 0.72f, 0.92f, 1.0f}; // linear; matches scene.glsl
+    static constexpr gpu::ClearColor k_sky{0.55f, 0.72f, 0.92f, 1.0f}; // linear; matches scene.glsl
 
     // Uploads a mesh (kept until clear_meshes). Its joint indices must be below the joint count of every draw of it.
     [[nodiscard]] core::Result<MeshId> add_mesh(std::span<const SkinnedVertex> vertices,
@@ -104,7 +104,7 @@ public:
     // Drops every mesh; the GPU must be idle (Device::wait_idle).
     void clear_meshes() noexcept { meshes_.clear(); }
 
-    void set_target(render::TextureRef target) noexcept { target_ = target; }
+    void set_target(gpu::graph::TextureRef target) noexcept { target_ = target; }
 
     // Starts a frame: forgets the previous frame's draws.
     void begin_frame(const SceneView& view) noexcept;
@@ -114,17 +114,17 @@ public:
     // Lines (vertex pairs), drawn over everything; copied.
     void draw_lines(std::span<const LineVertex> lines);
 
-    void setup(render::PassBuilder& builder);
-    void execute(render::PassContext& context);
+    void setup(gpu::graph::PassBuilder& builder);
+    void execute(gpu::graph::PassContext& context);
 
 private:
-    friend core::Result<ScenePass> create_scene_pass(render::rhi::Device& device, render::rhi::Format color_format,
+    friend core::Result<ScenePass> create_scene_pass(gpu::Device& device, gpu::Format color_format,
                                                      std::uint32_t frames_in_flight, const ScenePassLimits& limits);
 
     ScenePass() noexcept = default;
 };
 
-[[nodiscard]] core::Result<ScenePass> create_scene_pass(render::rhi::Device& device, render::rhi::Format color_format,
+[[nodiscard]] core::Result<ScenePass> create_scene_pass(gpu::Device& device, gpu::Format color_format,
                                                         std::uint32_t frames_in_flight,
                                                         const ScenePassLimits& limits = {});
 
