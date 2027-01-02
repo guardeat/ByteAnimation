@@ -21,6 +21,8 @@ function(bytee_anim_fetch_doctest)
     FetchContent_MakeAvailable(doctest)
     add_library(bytee_anim_doctest INTERFACE)
     target_include_directories(bytee_anim_doctest SYSTEM INTERFACE "${doctest_SOURCE_DIR}")
+    # doctest only declares std::ostream by default, which MSVC's standard library does not get along with.
+    target_compile_definitions(bytee_anim_doctest INTERFACE DOCTEST_CONFIG_USE_STD_HEADERS)
 endfunction()
 
 # Sets <out_dir> to the source directory of a ByteEngine library: `dir` (its BYTEE_ANIM_<LIBRARY>_DIR option), or, when
@@ -130,8 +132,8 @@ function(bytee_anim_add_bytephysics)
         return()
     endif()
     bytee_anim_find_library(source_dir BytePhysics "${BYTEE_ANIM_BYTEPHYSICS_DIR}"
-        12a72128d6e9789197a84d4f7c8fa62dadea3aad
-        700a87aa6ff1680cef487bd82bbc15d83502104f2308af774b78bf2924c8033f)
+        7abbc558b92b82b268c606f97f6a061a065257d1
+        6db6e513bd22133aefced32efb70e16a3de2aa44afbd0c903972de7cd147bc9a)
     set(BYTEE_PHYSICS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(BYTEE_PHYSICS_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
     set(BYTEE_PHYSICS_BUILD_JOLT ${BYTEE_ANIM_BUILD_PHYSICS_JOLT} CACHE BOOL "" FORCE)

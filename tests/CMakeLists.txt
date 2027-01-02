@@ -14,7 +14,8 @@ function(bytee_anim_add_test_executable name)
     bytee_anim_configure_target(${name})
     foreach(source IN LISTS arg_SOURCES)
         get_filename_component(stem "${source}" NAME_WE)
-        add_test(NAME ${name}.${stem} COMMAND ${name} "--source-file=*${source}"
+        string(REPLACE "/" "?" pattern "${source}") # any character: compilers write the directories with / or \\
+        add_test(NAME ${name}.${stem} COMMAND ${name} "--source-file=*${pattern}"
             WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
         # A filter that selects nothing would pass silently.
         set_tests_properties(${name}.${stem} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
